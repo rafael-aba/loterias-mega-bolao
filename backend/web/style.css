@@ -112,3 +112,14 @@ a { color: var(--verde-escuro); }
 .menu button.tema { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 14px 24px; color: var(--texto); font: inherit; font-weight: 500; cursor: pointer; }
 button.sec:hover { background: var(--ativo); }
 .sobra { display: inline-flex; align-items: center; gap: 3px; }
+/* Colunas de largura fixa na lista de apostadores */
+.tabela table { table-layout: fixed; }
+.tabela-admin { min-width: 820px; }
+main:has(.tabela-admin) { max-width: 1080px; }
+col.c-numeros { width: 104px; }
+col.c-status { width: 180px; }
+col.c-acoes { width: 420px; }
+td { vertical-align: middle; }
+.acoes-admin { display: flex; align-items: center; gap: 8px; }
+.acoes-admin .rapidos { width: 140px; flex: none; display: flex; gap: 6px; }
+.acoes-admin select.sel-status { width: 170px; flex: none; }

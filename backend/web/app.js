@@ -228,7 +228,8 @@ async function apostadores() {
     ${estado.encerrado ? `<div class="aviso">Apostas encerradas.</div>` : ""}
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
-      ${lista.length ? `<div class="tabela"><table>
+      ${lista.length ? `<div class="tabela"><table class="${adm ? "tabela-admin" : ""}">
+        <colgroup><col class="c-nome"><col class="c-numeros"><col class="c-status">${adm ? `<col class="c-acoes">` : ""}</colgroup>
         <thead><tr><th>Nome</th><th>Números</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
         <tbody>${linhas}</tbody></table></div>` : `<p>Nenhum apostador ainda.</p>`}
       <div id="msg"></div>
@@ -245,7 +246,8 @@ function acoesAdmin(p) {
   if (p.status === "pendente") rapidos = btn("aguardando_pagamento", "Aprovar") + " " + btn("negado", "Negar", "perigo");
   if (p.status === "aguardando_pagamento") rapidos = btn("completo", "Pago");
   const opcoes = Object.entries(STATUS).map(([v, t]) => `<option value="${v}" ${v === p.status ? "selected" : ""}>${t}</option>`).join("");
-  return `<div class="acoes" style="margin:0">${rapidos}<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select>` +
+  return `<div class="acoes-admin"><div class="rapidos">${rapidos}</div>` +
+    `<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select>` +
     `<button class="btn pequeno sec" data-excluir="${esc(p.id)}" data-nome="${esc(p.nome)}" title="Excluir">Excluir</button></div>`;
 }
 
