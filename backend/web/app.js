@@ -111,6 +111,7 @@ async function registrar() {
         <label for="nome">Seu nome</label>
         <input id="nome" type="text" maxlength="60" autocomplete="name" required>
         <label>Seu número da sorte</label>
+        <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 Número aleatório</button></div>
         <div class="grade" id="grade"></div>
         <div class="acoes"><button class="btn" id="enviar" disabled>Registrar aposta</button></div>
         <div id="msg"></div>
@@ -130,6 +131,12 @@ async function registrar() {
     };
     grade.appendChild(b);
   }
+  document.getElementById("aleatorio").onclick = () => {
+    const n = 1 + Math.floor(Math.random() * 60);
+    const b = grade.children[n - 1];
+    b.click();
+    b.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
   document.getElementById("form").onsubmit = async (e) => {
     e.preventDefault();
     const nome = document.getElementById("nome").value.trim();

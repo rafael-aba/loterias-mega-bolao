@@ -19,6 +19,7 @@
   --vazio-texto: #b3bfba;
   --sombra: rgba(0,0,0,.08);
   --topo: var(--verde);
+  --verde-hover: #156b49;
   --st-pendente-bg: #fff3cd; --st-pendente: #8a6d00;
   --st-aguardando-bg: #dbe9f8; --st-aguardando: #2c6fbb;
   --st-negado-bg: #f8dcd9; --st-negado: #c0392b;
@@ -45,6 +46,7 @@
   --vazio-texto: #5d6e67;
   --sombra: rgba(0,0,0,.4);
   --topo: #14382a;
+  --verde-hover: #1b8a60;
   --st-pendente-bg: #3d3110; --st-pendente: #f2cc5c;
   --st-aguardando-bg: #172c45; --st-aguardando: #8dbcf2;
   --st-negado-bg: #43201c; --st-negado: #ff9488;
@@ -69,7 +71,7 @@ h2 { margin-top: 0; color: var(--verde-escuro); }
 label { display: block; font-weight: 600; margin: 12px 0 6px; }
 input[type=text], input[type=password], select { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 8px; font-size: 1rem; background: var(--cartao); color: var(--texto); }
 button.btn { background: var(--verde); color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 1rem; cursor: pointer; font-weight: 600; }
-button.btn:hover { background: var(--verde-escuro); }
+button.btn:hover { background: var(--verde-hover); }
 button.btn:disabled { opacity: .5; cursor: not-allowed; }
 button.sec { background: var(--cartao); color: var(--verde-escuro); border: 1px solid var(--verde); }
 button.perigo { background: var(--vermelho); }
@@ -108,3 +110,4 @@ html, body { overflow-x: hidden; }
 .subtitulo { font-size: .8rem; opacity: .85; }
 a { color: var(--verde-escuro); }
 .menu button.tema { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 14px 24px; color: var(--texto); font: inherit; font-weight: 500; cursor: pointer; }
+button.sec:hover { background: var(--ativo); }
