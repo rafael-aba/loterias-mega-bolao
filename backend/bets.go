@@ -37,7 +37,7 @@ func betCost(n int, simple int64) int64 { return binom(n, 6) * simple }
 // planBets turns the money collected into the fewest, most expensive bets
 // possible and fills them with the most popular numbers.
 func planBets(numbers []int, contribution, simple int64, maxNumbers int) Plan {
-	var p Plan
+	p := Plan{Bets: []Bet{}, Ranking: []int{}}
 	for _, n := range numbers {
 		if n >= 1 && n <= 60 {
 			p.Counts[n]++

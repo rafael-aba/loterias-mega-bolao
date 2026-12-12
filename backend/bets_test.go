@@ -94,3 +94,10 @@ func TestPlanMostPopularFirstAndUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanEmptyIsNotNull(t *testing.T) {
+	p := planBets(nil, 1200, 600, 20)
+	if p.Bets == nil || p.Ranking == nil {
+		t.Fatal("empty plan must use empty slices so JSON is [] not null")
+	}
+}

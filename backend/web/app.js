@@ -64,11 +64,14 @@ async function rotear() {
   try {
     estado = await api("GET", "/api/estado");
     document.getElementById("titulo").textContent = estado.titulo;
-    document.title = estado.titulo;
   } catch (_) { /* segue com o estado anterior */ }
   const r = rota || "registrar";
   atualizarMenu(r);
   const paginas = { registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
+  const nomes = { registrar: "Registrar", apostadores: "Apostadores", aposta: "Aposta", "minha-aposta": "Minha aposta", admin: estado.admin ? "Sair" : "Entrar (admin)" };
+  const nomePagina = nomes[paginas[r] ? r : "registrar"];
+  document.getElementById("pagina").textContent = nomePagina;
+  document.title = `${nomePagina} · ${estado.titulo || "Bolão"}`;
   conteudo.innerHTML = `<p class="mini">Carregando…</p>`;
   try {
     await (paginas[r] || registrar)(param);
@@ -82,12 +85,12 @@ rotear();
 // ---------- Registrar ----------
 async function registrar() {
   if (estado.encerrado) {
-    conteudo.innerHTML = `<h2>Registrar</h2><div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Aposta</a>.</div>`;
+    conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Aposta</a>.</div>`;
     return;
   }
   let escolhido = 0;
   conteudo.innerHTML = `
-    <h2>Registrar</h2>
+    
     <div class="cartao">
       <p>Cada participante escolhe <b>1 número</b> e contribui com <b>${reais(estado.contribuicaoCentavos)}</b>.
       Depois que um admin aprovar, você verá o QR Code do PIX para pagar.</p>
@@ -134,7 +137,7 @@ async function minhaAposta(token) {
   const lista = minhas.todas();
   if (!token) {
     if (lista.length === 1) { location.hash = `#/minha-aposta/${lista[0].token}`; return; }
-    conteudo.innerHTML = `<h2>Minhas apostas</h2><div class="cartao">${
+    conteudo.innerHTML = `<div class="cartao">${
       lista.length ? lista.map((x) => `<p><a href="#/minha-aposta/${esc(x.token)}">${esc(x.nome)}</a></p>`).join("")
                    : "<p>Nenhuma aposta registrada neste aparelho.</p>"}</div>`;
     return;
@@ -159,7 +162,7 @@ async function minhaAposta(token) {
       <p class="mini">Favorecido: ${esc(d.pix.favorecido)} · Chave PIX: ${esc(d.pix.chave)} · Referência: ${esc(p.referencia)}</p>`;
   }
   conteudo.innerHTML = `
-    <h2>Minha aposta</h2>
+    
     <div class="cartao">
       <p><b>${esc(p.nome)}</b> · número <span class="bola">${String(p.numero).padStart(2, "0")}</span></p>
       <p>Status: ${badge(p.status)}</p>
@@ -187,7 +190,7 @@ async function apostadores() {
       ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
     </tr>`).join("");
   conteudo.innerHTML = `
-    <h2>Apostadores</h2>
+    
     ${estado.encerrado ? `<div class="aviso">Apostas encerradas.</div>` : ""}
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
@@ -222,9 +225,13 @@ async function mudarStatus(id, status) {
 // ---------- Aposta ----------
 async function aposta() {
   const d = await api("GET", "/api/aposta");
+  d.apostas = Array.isArray(d.apostas) ? d.apostas : [];
+  d.contagem = Array.isArray(d.contagem) && d.contagem.length === 60 ? d.contagem : new Array(60).fill(0);
+  d.totalCentavos = d.totalCentavos || 0;
+  d.completos = d.completos || 0;
   const grade = d.contagem.map((q, i) => `
     <div class="num ${q ? "sel" : "vazio"}" title="${q} aposta(s)">${String(i + 1).padStart(2, "0")}${q ? `<span class="qtd">${q}</span>` : ""}</div>`).join("");
-  const bolas = (nums) => nums.map((n) => n == null ? `<span class="bola q">?</span>` : `<span class="bola">${String(n).padStart(2, "0")}</span>`).join("");
+  const bolas = (nums) => (nums || []).map((n) => n == null ? `<span class="bola q">?</span>` : `<span class="bola">${String(n).padStart(2, "0")}</span>`).join("");
   const jogos = d.apostas.length
     ? d.apostas.map((a, i) => `
         <div class="cartao">
@@ -243,7 +250,7 @@ async function aposta() {
       <div id="msg"></div>
     </div>` : "";
   conteudo.innerHTML = `
-    <h2>Aposta</h2>
+    
     ${d.encerrado ? `<div class="aviso">Apostas encerradas${d.sorteadoEm ? " em " + dataHora(d.sorteadoEm) : ""}. Estes são os jogos do bolão.</div>` : ""}
     <div class="cartao">
       <div class="mini">Total arrecadado (${d.completos} ${d.completos === 1 ? "participante" : "participantes"} com status Completo)</div>
@@ -278,7 +285,7 @@ async function admin() {
     return;
   }
   conteudo.innerHTML = `
-    <h2>Entrar como admin</h2>
+    
     <div class="cartao">
       <form id="form">
         <label for="usuario">Usuário</label>
