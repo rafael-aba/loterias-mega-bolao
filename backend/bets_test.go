@@ -57,13 +57,14 @@ func TestPlanUnknownNumbers(t *testing.T) {
 	if got := sizes(p); len(got) != 2 || got[0] != 7 || got[1] != 6 {
 		t.Fatalf("sizes = %v", got)
 	}
-	b := p.Bets[0]
-	if *b.Numbers[0] != 7 {
-		t.Errorf("first number = %d", *b.Numbers[0])
-	}
-	for _, n := range b.Numbers[1:] {
-		if n != nil {
-			t.Errorf("expected unknown, got %d", *n)
+	for _, b := range p.Bets {
+		if b.Numbers[0] == nil || *b.Numbers[0] != 7 {
+			t.Errorf("first number = %v", b.Numbers[0])
+		}
+		for _, n := range b.Numbers[1:] {
+			if n != nil {
+				t.Errorf("expected unknown, got %d", *n)
+			}
 		}
 	}
 	if p.Counts[7] != 4 {
@@ -99,5 +100,42 @@ func TestPlanEmptyIsNotNull(t *testing.T) {
 	p := planBets(nil, 1200, 600, 20)
 	if p.Bets == nil || p.Ranking == nil {
 		t.Fatal("empty plan must use empty slices so JSON is [] not null")
+	}
+}
+
+func TestPlanPoolLimitsUses(t *testing.T) {
+	// 20 people: number 1 picked 5 times, 2 picked twice, 3..15 once each.
+	// R$240 -> games of 8, 7, 6, 6, 6, 6, 6.
+	nums := []int{1, 1, 1, 1, 1, 2, 2}
+	for n := 3; n <= 15; n++ {
+		nums = append(nums, n)
+	}
+	p := planBets(nums, 1200, 600, 20)
+	if len(p.Bets) != 7 {
+		t.Fatalf("sizes = %v", sizes(p))
+	}
+	used := map[int]int{}
+	for _, b := range p.Bets {
+		for _, n := range b.Numbers {
+			if n != nil {
+				used[*n]++
+			}
+		}
+	}
+	for n, c := range used {
+		if c > p.Counts[n] {
+			t.Errorf("number %d used %d times, picked only %d", n, c, p.Counts[n])
+		}
+	}
+	// 20 picks in total, so exactly 20 filled spots across all games.
+	total := 0
+	for _, c := range used {
+		total += c
+	}
+	if total != 20 {
+		t.Errorf("filled spots = %d, want 20", total)
+	}
+	if used[1] != 5 {
+		t.Errorf("number 1 used %d times, want 5", used[1])
 	}
 }

@@ -14,8 +14,8 @@ Site (em português) e backend em Go para organizar o bolão da família.
 - Total = R$12 × participantes com status *Completo*.
 - Preço oficial da Mega-Sena: um jogo de *n* números custa C(n,6) × R$6 (7 números = R$42, 8 = R$168, 9 = R$504, 10 = R$1.260…, até 20).
 - São feitos os maiores jogos possíveis primeiro, até o dinheiro acabar. O que sobrar abaixo de R$6 aparece como saldo.
-- Os números vêm dos mais escolhidos (empate: menor número primeiro). Cada jogo continua de onde o anterior parou no ranking
-  e volta ao topo quando acabam. Sem números suficientes, aparece um “?”.
+- Cada escolha vale uma vaga: um número escolhido por *k* pessoas aparece em no máximo *k* jogos.
+  Cada jogo pega os números com mais vagas restantes (empate: menor número primeiro). Sem números suficientes, aparece um “?”.
 
 ## Rodando
 

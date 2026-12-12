@@ -66,22 +66,23 @@ func planBets(numbers []int, contribution, simple int64, maxNumbers int) Plan {
 	}
 	p.Remainder = remaining
 
-	// Fill each bet walking down the ranking, so bets differ as much as
-	// possible; wrap around to the top once every number was used.
-	cursor := 0
-	k := len(p.Ranking)
+	// Fill each bet from the pool: a number picked by k people can appear in
+	// at most k games. Each game takes the numbers with the most uses left
+	// (ties: the lower number). Empty spots stay nil and show as "?".
+	left := p.Counts
 	for i := range p.Bets {
 		b := &p.Bets[i]
-		take := min(b.Size, k)
-		picked := make([]int, 0, take)
-		for j := 0; j < take; j++ {
-			picked = append(picked, p.Ranking[(cursor+j)%max(k, 1)])
+		cands := make([]int, 0, 60)
+		for n := 1; n <= 60; n++ {
+			if left[n] > 0 {
+				cands = append(cands, n)
+			}
 		}
-		if k > 0 {
-			cursor = (cursor + take) % k
-		}
+		sort.SliceStable(cands, func(x, y int) bool { return left[cands[x]] > left[cands[y]] })
+		picked := cands[:min(b.Size, len(cands))]
 		sort.Ints(picked)
 		for _, n := range picked {
+			left[n]--
 			b.Numbers = append(b.Numbers, &n)
 		}
 		for len(b.Numbers) < b.Size {
