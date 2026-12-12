@@ -58,8 +58,12 @@ func main() {
 	s := &server{cfg: cfg, store: store, auth: newAuth(secret, cfg.Admins, os.Getenv("COOKIE_SECURE") == "1")}
 	mux := http.NewServeMux()
 	s.routes(mux)
-	static, _ := fs.Sub(webFS, "web")
-	mux.Handle("GET /", http.FileServerFS(static))
+	site, _ := fs.Sub(webFS, "web")
+	static, err := staticHandler(site)
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux.Handle("GET /", static)
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("ouvindo em %s", cfg.Listen)

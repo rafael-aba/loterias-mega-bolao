@@ -154,4 +154,3 @@ func TestPlanTwoNumbersPerPerson(t *testing.T) {
 		t.Errorf("count[1] = %d", p.Counts[1])
 	}
 }
-
