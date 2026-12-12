@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bolão da Mega da Virada</title>
 <link rel="stylesheet" href="/style.css">
+<script>
+  // Aplica o tema antes de desenhar a página, para não piscar.
+  (function () {
+    document.documentElement.dataset.tema = localStorage.getItem("tema") === "claro" ? "claro" : "escuro";
+  })();
+</script>
 </head>
 <body>
 <header class="topo">
@@ -24,6 +30,8 @@
   <a href="#/minha-aposta" data-rota="minha-aposta" id="link-minha" hidden>Minha aposta</a>
   <hr>
   <a href="#/admin" data-rota="admin" id="link-admin">Entrar (admin)</a>
+  <hr>
+  <button type="button" class="tema" id="tema">Modo claro</button>
 </nav>
 <div id="fundo" class="fundo" hidden></div>
 

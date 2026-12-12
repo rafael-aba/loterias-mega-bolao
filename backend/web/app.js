@@ -58,8 +58,21 @@ function atualizarMenu(rota) {
   document.getElementById("link-admin").textContent = estado.admin ? `Admin: ${estado.admin} (sair)` : "Entrar (admin)";
 }
 
+// ---------- tema (escuro por padrão) ----------
+function aplicarTema() {
+  const tema = localStorage.getItem("tema") === "claro" ? "claro" : "escuro";
+  document.documentElement.dataset.tema = tema;
+  document.getElementById("tema").textContent = tema === "escuro" ? "☀️ Modo claro" : "🌙 Modo escuro";
+}
+document.getElementById("tema").onclick = () => {
+  localStorage.setItem("tema", document.documentElement.dataset.tema === "escuro" ? "claro" : "escuro");
+  aplicarTema();
+};
+aplicarTema();
+
 // ---------- rotas ----------
 async function rotear() {
+  abrirMenu(false);
   const [rota, param] = location.hash.replace(/^#\/?/, "").split("/");
   try {
     estado = await api("GET", "/api/estado");
