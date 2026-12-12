@@ -155,11 +155,3 @@ func TestPlanTwoNumbersPerPerson(t *testing.T) {
 	}
 }
 
-func TestLegacyPicks(t *testing.T) {
-	if got := (Player{LegacyNumber: 7}).Picks(); len(got) != 1 || got[0] != 7 {
-		t.Errorf("legacy picks = %v", got)
-	}
-	if got := (Player{Numbers: []int{3, 9}, LegacyNumber: 7}).Picks(); len(got) != 2 {
-		t.Errorf("picks = %v", got)
-	}
-}

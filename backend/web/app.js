@@ -199,6 +199,7 @@ async function minhaAposta(token) {
     <div class="cartao">
       <p><b>${esc(p.nome)}</b> · ${(p.numeros || []).length === 1 ? "número" : "números"} ${bolasDe(p.numeros)}</p>
       <p>Status: ${badge(p.status)}</p>
+      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${estado.numerosPorPessoa || 2} números diferentes. <a href="#/registrar">Registre-se de novo</a>.</div>` : ""}
       ${corpo}
     </div>
     <div class="cartao mini">Guarde este link para voltar depois: <br><a href="${esc(link)}">${esc(link)}</a></div>`;
@@ -219,7 +220,7 @@ async function apostadores() {
     <tr>
       <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}</td>
       <td><div class="bolas" style="margin:0;flex-wrap:nowrap">${bolasDe(p.numeros)}</div></td>
-      <td>${badge(p.status)}</td>
+      <td>${badge(p.status)}${p.invalido ? `<div><span class="status st-negado" title="Precisa de ${estado.numerosPorPessoa || 2} números">Inválida</span></div>` : ""}</td>
       ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
     </tr>`).join("");
   conteudo.innerHTML = `

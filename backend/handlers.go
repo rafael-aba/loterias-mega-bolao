@@ -133,12 +133,19 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 
 type playerView struct {
 	Player
-	TxID string `json:"referencia,omitempty"`
+	TxID    string `json:"referencia,omitempty"`
+	Invalid bool   `json:"invalido,omitempty"`
 }
 
-func newView(p Player, txid string) playerView {
-	p.Numbers = p.Picks()
-	return playerView{Player: p, TxID: txid}
+func (s *server) validPicks(p Player) bool {
+	return len(p.Numbers) == s.cfg.Bolao.NumbersPerPerson
+}
+
+func (s *server) view(p Player, txid string) playerView {
+	if p.Numbers == nil {
+		p.Numbers = []int{}
+	}
+	return playerView{Player: p, TxID: txid, Invalid: !s.validPicks(p)}
 }
 
 func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +161,7 @@ func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
 		if p.Status == StatusNegado && !showDenied {
 			continue
 		}
-		v := newView(p, "")
+		v := s.view(p, "")
 		if admin {
 			v.TxID = p.TxID
 		}
@@ -176,7 +183,7 @@ func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	out := map[string]any{"apostador": newView(p, p.TxID)}
+	out := map[string]any{"apostador": s.view(p, p.TxID)}
 	if p.Status == StatusAguardando {
 		out["pix"] = map[string]any{
 			"copiaECola":    s.pixFor(p),
@@ -218,8 +225,9 @@ func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
 	var nums []int
 	people := 0
 	for _, p := range players {
-		if p.Status == StatusCompleto {
-			nums = append(nums, p.Picks()...)
+		// Only complete registrations with the right amount of numbers count.
+		if p.Status == StatusCompleto && s.validPicks(p) {
+			nums = append(nums, p.Numbers...)
 			people++
 		}
 	}
@@ -278,7 +286,7 @@ func (s *server) setStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("admin %s: %s (%s) -> %s", s.auth.user(r), p.Name, p.ID, p.Status)
-	writeJSON(w, http.StatusOK, newView(p, p.TxID))
+	writeJSON(w, http.StatusOK, s.view(p, p.TxID))
 }
 
 func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
@@ -290,7 +298,7 @@ func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	log.Printf("admin %s: excluiu %s (%s, números %v, %s)", s.auth.user(r), p.Name, p.ID, p.Picks(), p.Status)
+	log.Printf("admin %s: excluiu %s (%s, números %v, %s)", s.auth.user(r), p.Name, p.ID, p.Numbers, p.Status)
 	w.WriteHeader(http.StatusNoContent)
 }
 

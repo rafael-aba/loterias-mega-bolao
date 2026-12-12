@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,27 @@ func call(t *testing.T, c *http.Client, method, url string, body any, out any) i
 		json.NewDecoder(res.Body).Decode(out)
 	}
 	return res.StatusCode
+}
+
+func TestOneNumberRegistrationDoesNotCount(t *testing.T) {
+	ts, st := testServer(t)
+	ctx := context.Background()
+	st.CreatePlayer(ctx, Player{ID: "old", Name: "Antigo", Numbers: []int{7}, Status: StatusCompleto, Token: "t1"})
+	st.CreatePlayer(ctx, Player{ID: "new", Name: "Novo", Numbers: []int{8, 9}, Status: StatusCompleto, Token: "t2"})
+	var plan struct {
+		Total     int64 `json:"totalCentavos"`
+		Completos int   `json:"completos"`
+		Count     []int `json:"contagem"`
+	}
+	call(t, ts.Client(), "GET", ts.URL+"/api/aposta", nil, &plan)
+	if plan.Total != 1200 || plan.Completos != 1 || plan.Count[6] != 0 || plan.Count[7] != 1 {
+		t.Errorf("plan = %+v", plan)
+	}
+	var list []map[string]any
+	call(t, ts.Client(), "GET", ts.URL+"/api/apostadores", nil, &list)
+	if list[0]["invalido"] != true || list[1]["invalido"] != nil {
+		t.Errorf("list = %v", list)
+	}
 }
 
 func TestFlow(t *testing.T) {
