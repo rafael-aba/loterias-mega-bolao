@@ -212,6 +212,7 @@ func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
 		"totalCentavos": plan.Total,
 		"apostas":       plan.Bets,
 		"saldoCentavos": plan.Remainder,
+		"sobras":        plan.Leftover,
 		"encerrado":     round.Closed,
 		"sorteadoEm":    round.DrawnAt,
 	})
@@ -294,4 +295,3 @@ func (s *server) reopen(w http.ResponseWriter, r *http.Request) {
 	log.Printf("admin %s: apostas reabertas", s.auth.user(r))
 	w.WriteHeader(http.StatusNoContent)
 }
-

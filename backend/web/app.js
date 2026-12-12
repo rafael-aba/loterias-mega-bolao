@@ -81,7 +81,7 @@ async function rotear() {
   const r = rota || "registrar";
   atualizarMenu(r);
   const paginas = { registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
-  const nomes = { registrar: "Registrar", apostadores: "Apostadores", aposta: "Aposta", "minha-aposta": "Minha aposta", admin: estado.admin ? "Sair" : "Entrar (admin)" };
+  const nomes = { registrar: "Registrar", apostadores: "Apostadores", aposta: "Resumo do Bolão", "minha-aposta": "Minha aposta", admin: estado.admin ? "Sair" : "Entrar (admin)" };
   const nomePagina = nomes[paginas[r] ? r : "registrar"];
   document.getElementById("pagina").textContent = nomePagina;
   document.title = `${nomePagina} · ${estado.titulo || "Bolão"}`;
@@ -98,7 +98,7 @@ rotear();
 // ---------- Registrar ----------
 async function registrar() {
   if (estado.encerrado) {
-    conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Aposta</a>.</div>`;
+    conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Resumo do Bolão</a>.</div>`;
     return;
   }
   let escolhido = 0;
@@ -261,6 +261,7 @@ async function aposta() {
   d.contagem = Array.isArray(d.contagem) && d.contagem.length === 60 ? d.contagem : new Array(60).fill(0);
   d.totalCentavos = d.totalCentavos || 0;
   d.completos = d.completos || 0;
+  d.sobras = Array.isArray(d.sobras) ? d.sobras : [];
   const grade = d.contagem.map((q, i) => `
     <div class="num ${q ? "sel" : "vazio"}" title="${q} aposta(s)">${String(i + 1).padStart(2, "0")}${q ? `<span class="qtd">${q}</span>` : ""}</div>`).join("");
   const bolas = (nums) => (nums || []).map((n) => n == null ? `<span class="bola q">?</span>` : `<span class="bola">${String(n).padStart(2, "0")}</span>`).join("");
@@ -296,7 +297,14 @@ async function aposta() {
       <div class="grade">${grade}</div>
     </div>
     <h3>Jogos que serão feitos</h3>
-    ${jogos}`;
+    ${jogos}
+    <div class="cartao">
+      <b>Números não usados</b>
+      <p class="mini">Escolhas que não couberam em nenhum jogo (cada escolha só entra em um jogo).</p>
+      ${d.sobras.length
+        ? `<div class="bolas">${d.sobras.map((x) => `<span class="sobra"><span class="bola">${String(x.numero).padStart(2, "0")}</span>${x.quantidade > 1 ? `<span class="mini">×${x.quantidade}</span>` : ""}</span>`).join("")}</div>`
+        : `<p>Todos os números escolhidos entraram nos jogos.</p>`}
+    </div>`;
   const sortear = document.getElementById("sortear");
   if (sortear) sortear.onclick = async () => {
     if (!confirm("Sortear agora? Novas apostas serão encerradas e quem não pagou ficará como Negado.")) return;

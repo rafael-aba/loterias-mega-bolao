@@ -111,3 +111,4 @@ html, body { overflow-x: hidden; }
 a { color: var(--verde-escuro); }
 .menu button.tema { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 14px 24px; color: var(--texto); font: inherit; font-weight: 500; cursor: pointer; }
 button.sec:hover { background: var(--ativo); }
+.sobra { display: inline-flex; align-items: center; gap: 3px; }

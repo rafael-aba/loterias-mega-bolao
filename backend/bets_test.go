@@ -67,6 +67,10 @@ func TestPlanUnknownNumbers(t *testing.T) {
 			}
 		}
 	}
+	// 4 picks of 7 but only 2 games: 2 left over.
+	if len(p.Leftover) != 1 || p.Leftover[0].Number != 7 || p.Leftover[0].Count != 2 {
+		t.Errorf("leftover = %+v", p.Leftover)
+	}
 	if p.Counts[7] != 4 {
 		t.Errorf("count = %d", p.Counts[7])
 	}

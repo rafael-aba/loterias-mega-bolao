@@ -11,11 +11,18 @@ type Bet struct {
 }
 
 type Plan struct {
-	Counts    [61]int `json:"-"`
-	Total     int64   `json:"totalCentavos"`
-	Bets      []Bet   `json:"apostas"`
-	Remainder int64   `json:"saldoCentavos"`
-	Ranking   []int   `json:"ranking"`
+	Counts    [61]int    `json:"-"`
+	Total     int64      `json:"totalCentavos"`
+	Bets      []Bet      `json:"apostas"`
+	Remainder int64      `json:"saldoCentavos"`
+	Ranking   []int      `json:"ranking"`
+	Leftover  []Leftover `json:"sobras"`
+}
+
+// Leftover is a pick that did not fit in any game.
+type Leftover struct {
+	Number int `json:"numero"`
+	Count  int `json:"quantidade"`
 }
 
 // binom returns C(n, k).
@@ -37,7 +44,7 @@ func betCost(n int, simple int64) int64 { return binom(n, 6) * simple }
 // planBets turns the money collected into the fewest, most expensive bets
 // possible and fills them with the most popular numbers.
 func planBets(numbers []int, contribution, simple int64, maxNumbers int) Plan {
-	p := Plan{Bets: []Bet{}, Ranking: []int{}}
+	p := Plan{Bets: []Bet{}, Ranking: []int{}, Leftover: []Leftover{}}
 	for _, n := range numbers {
 		if n >= 1 && n <= 60 {
 			p.Counts[n]++
@@ -87,6 +94,11 @@ func planBets(numbers []int, contribution, simple int64, maxNumbers int) Plan {
 		}
 		for len(b.Numbers) < b.Size {
 			b.Numbers = append(b.Numbers, nil)
+		}
+	}
+	for n := 1; n <= 60; n++ {
+		if left[n] > 0 {
+			p.Leftover = append(p.Leftover, Leftover{Number: n, Count: left[n]})
 		}
 	}
 	return p
