@@ -73,6 +73,15 @@ func (s *mongoStore) SetStatus(ctx context.Context, id string, st Status) (Playe
 	return p, err
 }
 
+func (s *mongoStore) DeletePlayer(ctx context.Context, id string) (Player, error) {
+	var p Player
+	err := s.players.FindOneAndDelete(ctx, bson.D{{Key: "_id", Value: id}}).Decode(&p)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return p, ErrNotFound
+	}
+	return p, err
+}
+
 func (s *mongoStore) Round(ctx context.Context) (Round, error) {
 	var r Round
 	err := s.settings.FindOne(ctx, bson.D{{Key: "_id", Value: roundID}}).Decode(&r)

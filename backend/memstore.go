@@ -53,6 +53,18 @@ func (m *memStore) SetStatus(_ context.Context, id string, s Status) (Player, er
 	return Player{}, ErrNotFound
 }
 
+func (m *memStore) DeletePlayer(_ context.Context, id string) (Player, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, p := range m.players {
+		if p.ID == id {
+			m.players = slices.Delete(m.players, i, i+1)
+			return p, nil
+		}
+	}
+	return Player{}, ErrNotFound
+}
+
 func (m *memStore) Round(context.Context) (Round, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

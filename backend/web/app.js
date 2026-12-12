@@ -201,6 +201,7 @@ async function apostadores() {
     </div>`;
   document.getElementById("negados").onchange = (e) => { mostrarNegados = e.target.checked; apostadores(); };
   conteudo.querySelectorAll("[data-status]").forEach((b) => b.onclick = () => mudarStatus(b.dataset.id, b.dataset.status));
+  conteudo.querySelectorAll("[data-excluir]").forEach((b) => b.onclick = () => excluir(b.dataset.excluir, b.dataset.nome));
   conteudo.querySelectorAll("select[data-id]").forEach((s) => s.onchange = () => mudarStatus(s.dataset.id, s.value));
 }
 
@@ -210,7 +211,18 @@ function acoesAdmin(p) {
   if (p.status === "pendente") rapidos = btn("aguardando_pagamento", "Aprovar") + " " + btn("negado", "Negar", "perigo");
   if (p.status === "aguardando_pagamento") rapidos = btn("completo", "Pago");
   const opcoes = Object.entries(STATUS).map(([v, t]) => `<option value="${v}" ${v === p.status ? "selected" : ""}>${t}</option>`).join("");
-  return `<div class="acoes" style="margin:0">${rapidos}<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select></div>`;
+  return `<div class="acoes" style="margin:0">${rapidos}<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select>` +
+    `<button class="btn pequeno sec" data-excluir="${esc(p.id)}" data-nome="${esc(p.nome)}" title="Excluir">Excluir</button></div>`;
+}
+
+async function excluir(id, nome) {
+  if (!confirm(`Excluir o registro de ${nome}? Isso não pode ser desfeito.`)) return;
+  try {
+    await api("DELETE", `/api/admin/apostadores/${encodeURIComponent(id)}`);
+    await apostadores();
+  } catch (e) {
+    document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`;
+  }
 }
 
 async function mudarStatus(id, status) {

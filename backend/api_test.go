@@ -127,4 +127,19 @@ func TestFlow(t *testing.T) {
 	if plan.Total != 2400 || plan.Count[19] != 1 {
 		t.Errorf("plan after change = %+v", plan)
 	}
+
+	// Delete: admin only, and the plan recalculates.
+	if code := call(t, anon, "DELETE", ts.URL+"/api/admin/apostadores/"+other.ID, nil, nil); code != 401 {
+		t.Errorf("anon delete = %d", code)
+	}
+	if code := call(t, admin, "DELETE", ts.URL+"/api/admin/apostadores/"+other.ID, nil, nil); code != 204 {
+		t.Fatalf("delete = %d", code)
+	}
+	if code := call(t, admin, "DELETE", ts.URL+"/api/admin/apostadores/"+other.ID, nil, nil); code != 404 {
+		t.Errorf("second delete = %d", code)
+	}
+	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
+	if plan.Total != 1200 {
+		t.Errorf("plan after delete = %+v", plan)
+	}
 }

@@ -49,6 +49,7 @@ type Store interface {
 	ListPlayers(ctx context.Context) ([]Player, error)
 	PlayerByToken(ctx context.Context, token string) (Player, error)
 	SetStatus(ctx context.Context, id string, s Status) (Player, error)
+	DeletePlayer(ctx context.Context, id string) (Player, error)
 	Round(ctx context.Context) (Round, error)
 	// Draw closes the round and denies everyone still pendente or aguardando.
 	Draw(ctx context.Context, at time.Time) error

@@ -34,6 +34,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/login", s.login)
 	mux.HandleFunc("POST /api/admin/logout", s.logout)
 	mux.HandleFunc("PATCH /api/admin/apostadores/{id}", s.auth.require(s.setStatus))
+	mux.HandleFunc("DELETE /api/admin/apostadores/{id}", s.auth.require(s.deletePlayer))
 	mux.HandleFunc("POST /api/admin/sortear", s.auth.require(s.draw))
 	mux.HandleFunc("POST /api/admin/reabrir", s.auth.require(s.reopen))
 }
@@ -257,6 +258,19 @@ func (s *server) setStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("admin %s: %s (%s) -> %s", s.auth.user(r), p.Name, p.ID, p.Status)
 	writeJSON(w, http.StatusOK, playerView{Player: p, TxID: p.TxID})
+}
+
+func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.DeletePlayer(r.Context(), r.PathValue("id"))
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "apostador não encontrado")
+		return
+	} else if err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s: excluiu %s (%s, número %d, %s)", s.auth.user(r), p.Name, p.ID, p.Number, p.Status)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) draw(w http.ResponseWriter, r *http.Request) {
