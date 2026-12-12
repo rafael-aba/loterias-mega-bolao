@@ -1,0 +1,61 @@
+
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  
+env:
+  IMAGE: ghcr.io/rafael-aba/loterias-mega-bolao-backend
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: check out code
+        uses: actions/checkout@v6
+      
+      - name: setup go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      
+      - name: run unit test
+        working-directory: backend
+        run: go test ./...
+      
+      - name: setup ghcr
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch 
+            type=sha    
+
+      - name: setup docker buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: build and publish/push
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

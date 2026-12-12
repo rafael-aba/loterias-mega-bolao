@@ -1,0 +1,30 @@
+# Copie para /config/config.yaml dentro do container (monte como volume).
+listen: ":8085"
+
+# Segredo para assinar o login dos admins. Use uma frase longa e aleatória
+# (também pode vir da variável de ambiente SESSION_SECRET).
+session_secret: "troque-por-uma-frase-longa-e-aleatoria"
+
+mongo:
+  # Também pode vir da variável de ambiente MONGO_URI.
+  uri: "mongodb://usuario:senha@truenas.local:27017/?authSource=admin"
+  database: "bolao"
+
+# Admins: use password (texto puro) ou password_hash (bcrypt).
+# Para gerar um hash: docker run --rm <imagem> -hash-password 'minha-senha'
+admins:
+  - username: "bats"
+    password_hash: "$2a$10$..."
+  - username: "outro-admin"
+    password: "troque-esta-senha"
+
+pix:
+  key: "24556947634"      # CPF, só números
+  name: "NOME DO TITULAR" # até 25 letras, sem acento
+  city: "CIDADE"          # até 15 letras, sem acento
+
+bolao:
+  title: "Bolão da Mega da Virada"
+  contribution: 12  # R$ por pessoa
+  bet_price: 6      # R$ do jogo simples (6 números) da Mega-Sena
+  max_numbers: 20   # maior jogo permitido (6 a 20 números)

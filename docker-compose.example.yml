@@ -1,0 +1,8 @@
+services:
+  bolao:
+    image: ghcr.io/rafael-aba/loterias-mega-bolao-backend:main
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro

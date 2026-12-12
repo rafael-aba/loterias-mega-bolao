@@ -1,0 +1,283 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	qrcode "github.com/skip2/go-qrcode"
+)
+
+type server struct {
+	cfg   Config
+	store Store
+	auth  *auth
+	// mu serialises writes that depend on the round state.
+	mu sync.Mutex
+}
+
+func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /health", health)
+
+	mux.HandleFunc("GET /api/estado", s.getState)
+	mux.HandleFunc("POST /api/apostadores", s.register)
+	mux.HandleFunc("GET /api/apostadores", s.listPlayers)
+	mux.HandleFunc("GET /api/minha-aposta/{token}", s.myBet)
+	mux.HandleFunc("GET /api/minha-aposta/{token}/qrcode.png", s.myQR)
+	mux.HandleFunc("GET /api/aposta", s.getPlan)
+
+	mux.HandleFunc("POST /api/admin/login", s.login)
+	mux.HandleFunc("POST /api/admin/logout", s.logout)
+	mux.HandleFunc("PATCH /api/admin/apostadores/{id}", s.auth.require(s.setStatus))
+	mux.HandleFunc("POST /api/admin/sortear", s.auth.require(s.draw))
+	mux.HandleFunc("POST /api/admin/reabrir", s.auth.require(s.reopen))
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"erro": msg})
+}
+
+func internal(w http.ResponseWriter, err error) {
+	log.Printf("erro: %v", err)
+	writeErr(w, http.StatusInternalServerError, "erro interno, tente novamente")
+}
+
+func readJSON(r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, 1<<14)
+	return json.NewDecoder(r.Body).Decode(v)
+}
+
+func (s *server) getState(w http.ResponseWriter, r *http.Request) {
+	round, err := s.store.Round(r.Context())
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"titulo":                s.cfg.Bolao.Title,
+		"contribuicaoCentavos":  toCents(s.cfg.Bolao.Contribution),
+		"apostaSimplesCentavos": toCents(s.cfg.Bolao.BetPrice),
+		"encerrado":             round.Closed,
+		"sorteadoEm":            round.DrawnAt,
+		"admin":                 s.auth.user(r),
+	})
+}
+
+func (s *server) register(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Nome   string `json:"nome"`
+		Numero int    `json:"numero"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	in.Nome = strings.Join(strings.Fields(in.Nome), " ")
+	if n := utf8.RuneCountInString(in.Nome); n < 2 || n > 60 {
+		writeErr(w, http.StatusBadRequest, "informe um nome entre 2 e 60 letras")
+		return
+	}
+	if in.Numero < 1 || in.Numero > 60 {
+		writeErr(w, http.StatusBadRequest, "escolha um número de 1 a 60")
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	round, err := s.store.Round(r.Context())
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if round.Closed {
+		writeErr(w, http.StatusConflict, "as apostas já foram encerradas")
+		return
+	}
+	now := time.Now()
+	p := Player{
+		ID: randomHex(8), Name: in.Nome, Number: in.Numero, Status: StatusPendente,
+		Token: randomHex(16), TxID: newTxID(), CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.store.CreatePlayer(r.Context(), p); err != nil {
+		internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": p.ID, "token": p.Token})
+}
+
+type playerView struct {
+	Player
+	TxID string `json:"referencia,omitempty"`
+}
+
+func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
+	players, err := s.store.ListPlayers(r.Context())
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	showDenied := r.URL.Query().Get("negados") == "1"
+	admin := s.auth.user(r) != ""
+	out := []playerView{}
+	for _, p := range players {
+		if p.Status == StatusNegado && !showDenied {
+			continue
+		}
+		v := playerView{Player: p}
+		if admin {
+			v.TxID = p.TxID
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) pixFor(p Player) string {
+	return pixPayload(s.cfg.Pix.Key, s.cfg.Pix.Name, s.cfg.Pix.City, p.TxID, toCents(s.cfg.Bolao.Contribution))
+}
+
+func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.PlayerByToken(r.Context(), r.PathValue("token"))
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "aposta não encontrada")
+		return
+	} else if err != nil {
+		internal(w, err)
+		return
+	}
+	out := map[string]any{"apostador": playerView{Player: p, TxID: p.TxID}}
+	if p.Status == StatusAguardando {
+		out["pix"] = map[string]any{
+			"copiaECola":    s.pixFor(p),
+			"chave":         s.cfg.Pix.Key,
+			"favorecido":    s.cfg.Pix.Name,
+			"valorCentavos": toCents(s.cfg.Bolao.Contribution),
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) myQR(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.PlayerByToken(r.Context(), r.PathValue("token"))
+	if err != nil || p.Status != StatusAguardando {
+		http.NotFound(w, r)
+		return
+	}
+	png, err := qrcode.Encode(s.pixFor(p), qrcode.Medium, 320)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(png)
+}
+
+func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
+	players, err := s.store.ListPlayers(r.Context())
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	round, err := s.store.Round(r.Context())
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	var nums []int
+	for _, p := range players {
+		if p.Status == StatusCompleto {
+			nums = append(nums, p.Number)
+		}
+	}
+	plan := planBets(nums, toCents(s.cfg.Bolao.Contribution), toCents(s.cfg.Bolao.BetPrice), s.cfg.Bolao.MaxNumbers)
+	counts := make([]int, 60)
+	copy(counts, plan.Counts[1:])
+	writeJSON(w, http.StatusOK, map[string]any{
+		"contagem":      counts,
+		"completos":     len(nums),
+		"totalCentavos": plan.Total,
+		"apostas":       plan.Bets,
+		"saldoCentavos": plan.Remainder,
+		"encerrado":     round.Closed,
+		"sorteadoEm":    round.DrawnAt,
+	})
+}
+
+func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Usuario string `json:"usuario"`
+		Senha   string `json:"senha"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	if !s.auth.check(in.Usuario, in.Senha) {
+		time.Sleep(500 * time.Millisecond)
+		writeErr(w, http.StatusUnauthorized, "usuário ou senha incorretos")
+		return
+	}
+	s.auth.issue(w, in.Usuario)
+	writeJSON(w, http.StatusOK, map[string]string{"admin": in.Usuario})
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	s.auth.clear(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) setStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Status Status `json:"status"`
+	}
+	if err := readJSON(r, &in); err != nil || !in.Status.Valid() {
+		writeErr(w, http.StatusBadRequest, "status inválido")
+		return
+	}
+	p, err := s.store.SetStatus(r.Context(), r.PathValue("id"), in.Status)
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "apostador não encontrado")
+		return
+	} else if err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s: %s (%s) -> %s", s.auth.user(r), p.Name, p.ID, p.Status)
+	writeJSON(w, http.StatusOK, playerView{Player: p, TxID: p.TxID})
+}
+
+func (s *server) draw(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.store.Draw(r.Context(), time.Now()); err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s: apostas sorteadas e encerradas", s.auth.user(r))
+	s.getPlan(w, r)
+}
+
+func (s *server) reopen(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.store.Reopen(r.Context()); err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s: apostas reabertas", s.auth.user(r))
+	w.WriteHeader(http.StatusNoContent)
+}
+

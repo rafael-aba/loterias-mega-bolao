@@ -1,0 +1,29 @@
+# Bolão da Mega da Virada
+
+Site (em português) e backend em Go para organizar o bolão da família.
+
+- **Registrar:** a pessoa informa o nome e escolhe 1 número (1 a 60). Status: *Pendente*.
+- **Apostadores:** lista de participantes, números e status. Quem está *Negado* fica oculto, com filtro para mostrar.
+  Admins aprovam (*Aguardando Pagamento*), negam (*Negado*) ou confirmam o pagamento (*Completo*).
+- **Minha aposta:** link privado de cada participante; depois de aprovado mostra o QR Code PIX (R$12) para o CPF configurado.
+- **Aposta:** total arrecadado, quantas vezes cada número foi escolhido e os jogos que serão feitos.
+  O admin pode **sortear**, o que encerra novas apostas e nega quem não pagou. Mudanças de status depois disso recalculam os jogos.
+
+## Regras dos jogos
+
+- Total = R$12 × participantes com status *Completo*.
+- Preço oficial da Mega-Sena: um jogo de *n* números custa C(n,6) × R$6 (7 números = R$42, 8 = R$168, 9 = R$504, 10 = R$1.260…, até 20).
+- São feitos os maiores jogos possíveis primeiro, até o dinheiro acabar. O que sobrar abaixo de R$6 aparece como saldo.
+- Os números vêm dos mais escolhidos (empate: menor número primeiro). Cada jogo continua de onde o anterior parou no ranking
+  e volta ao topo quando acabam. Sem números suficientes, aparece um “?”.
+
+## Rodando
+
+```sh
+cd backend
+go test ./...
+CONFIG_PATH=config.example.yaml go run . -memory   # sem MongoDB, para testar
+```
+
+Em produção a imagem `ghcr.io/rafael-aba/loterias-mega-bolao-backend` é publicada pelo GitHub Actions a cada push na `main`.
+Veja `backend/config.example.yaml` e `docker-compose.example.yml`.

@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func testServer(t *testing.T) (*httptest.Server, *memStore) {
+	cfg := defaultConfig()
+	cfg.Admins = []Admin{{Username: "bats", Password: "segredo"}}
+	cfg.Pix.Key, cfg.Pix.Name, cfg.Pix.City = "24556947634", "Bolao", "Cidade"
+	st := newMemStore()
+	s := &server{cfg: cfg, store: st, auth: newAuth([]byte("0123456789abcdef0123"), cfg.Admins, false)}
+	mux := http.NewServeMux()
+	s.routes(mux)
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+	return ts, st
+}
+
+func call(t *testing.T, c *http.Client, method, url string, body any, out any) int {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		json.NewEncoder(&buf).Encode(body)
+	}
+	req, _ := http.NewRequest(method, url, &buf)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if out != nil {
+		json.NewDecoder(res.Body).Decode(out)
+	}
+	return res.StatusCode
+}
+
+func TestFlow(t *testing.T) {
+	ts, _ := testServer(t)
+	anon := ts.Client()
+
+	var reg struct{ ID, Token string }
+	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Ana", "numero": 10}, &reg); code != 201 {
+		t.Fatalf("register = %d", code)
+	}
+	var other struct{ ID, Token string }
+	call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Beto", "numero": 20}, &other)
+
+	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "X", "numero": 61}, nil); code != 400 {
+		t.Errorf("invalid register = %d", code)
+	}
+
+	// No PIX while pending.
+	var me map[string]any
+	call(t, anon, "GET", ts.URL+"/api/minha-aposta/"+reg.Token, nil, &me)
+	if _, ok := me["pix"]; ok {
+		t.Error("pix shown while pendente")
+	}
+
+	// Admin endpoints need login.
+	if code := call(t, anon, "PATCH", ts.URL+"/api/admin/apostadores/"+reg.ID, map[string]string{"status": "completo"}, nil); code != 401 {
+		t.Errorf("anon patch = %d", code)
+	}
+	if code := call(t, anon, "POST", ts.URL+"/api/admin/login", map[string]string{"usuario": "bats", "senha": "errada"}, nil); code != 401 {
+		t.Errorf("bad login = %d", code)
+	}
+
+	jar := newJar()
+	admin := &http.Client{Jar: jar}
+	if code := call(t, admin, "POST", ts.URL+"/api/admin/login", map[string]string{"usuario": "bats", "senha": "segredo"}, nil); code != 200 {
+		t.Fatalf("login = %d", code)
+	}
+	if code := call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+reg.ID, map[string]string{"status": "aguardando_pagamento"}, nil); code != 200 {
+		t.Fatalf("approve = %d", code)
+	}
+	me = nil
+	call(t, anon, "GET", ts.URL+"/api/minha-aposta/"+reg.Token, nil, &me)
+	if _, ok := me["pix"]; !ok {
+		t.Fatal("pix missing after approval")
+	}
+	res, _ := anon.Get(ts.URL + "/api/minha-aposta/" + reg.Token + "/qrcode.png")
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" {
+		t.Errorf("qr = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	res.Body.Close()
+
+	call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+reg.ID, map[string]string{"status": "completo"}, nil)
+
+	var plan struct {
+		Total   int64 `json:"totalCentavos"`
+		Apostas []Bet `json:"apostas"`
+		Count   []int `json:"contagem"`
+	}
+	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
+	if plan.Total != 1200 || len(plan.Apostas) != 2 || plan.Count[9] != 1 {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	// Draw: Beto (pendente) becomes negado and registrations close.
+	if code := call(t, admin, "POST", ts.URL+"/api/admin/sortear", nil, nil); code != 200 {
+		t.Fatalf("draw = %d", code)
+	}
+	var list []map[string]any
+	call(t, anon, "GET", ts.URL+"/api/apostadores", nil, &list)
+	if len(list) != 1 {
+		t.Errorf("default list should hide negados, got %d", len(list))
+	}
+	call(t, anon, "GET", ts.URL+"/api/apostadores?negados=1", nil, &list)
+	if len(list) != 2 || list[1]["status"] != "negado" {
+		t.Errorf("list with negados = %v", list)
+	}
+	if _, ok := list[0]["referencia"]; ok {
+		t.Error("reference leaked to anonymous list")
+	}
+	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Caio", "numero": 3}, nil); code != 409 {
+		t.Errorf("register after draw = %d", code)
+	}
+
+	// Admin can still change status after the draw; the plan recalculates.
+	call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+other.ID, map[string]string{"status": "completo"}, nil)
+	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
+	if plan.Total != 2400 || plan.Count[19] != 1 {
+		t.Errorf("plan after change = %+v", plan)
+	}
+}

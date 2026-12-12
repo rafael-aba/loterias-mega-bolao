@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bolão da Mega da Virada</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topo">
+  <button id="menu-btn" class="hamburguer" aria-label="Abrir menu" aria-expanded="false">
+    <span></span><span></span><span></span>
+  </button>
+  <h1 id="titulo">Bolão da Mega da Virada</h1>
+</header>
+
+<nav id="menu" class="menu" aria-hidden="true">
+  <a href="#/registrar" data-rota="registrar">Registrar</a>
+  <a href="#/apostadores" data-rota="apostadores">Apostadores</a>
+  <a href="#/aposta" data-rota="aposta">Aposta</a>
+  <a href="#/minha-aposta" data-rota="minha-aposta" id="link-minha" hidden>Minha aposta</a>
+  <hr>
+  <a href="#/admin" data-rota="admin" id="link-admin">Entrar (admin)</a>
+</nav>
+<div id="fundo" class="fundo" hidden></div>
+
+<main id="conteudo"></main>
+
+<script src="/app.js"></script>
+</body>
+</html>

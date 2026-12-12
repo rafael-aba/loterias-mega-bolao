@@ -1,0 +1,304 @@
+"use strict";
+
+const STATUS = {
+  pendente: "Pendente",
+  aguardando_pagamento: "Aguardando Pagamento",
+  negado: "Negado",
+  completo: "Completo",
+};
+
+let estado = { admin: "", encerrado: false, contribuicaoCentavos: 1200 };
+const conteudo = document.getElementById("conteudo");
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const badge = (s) => `<span class="status st-${s}">${STATUS[s] || s}</span>`;
+const dataHora = (d) => new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+
+async function api(metodo, url, corpo) {
+  const r = await fetch(url, {
+    method: metodo,
+    headers: corpo ? { "Content-Type": "application/json" } : {},
+    body: corpo ? JSON.stringify(corpo) : undefined,
+    credentials: "same-origin",
+  });
+  if (r.status === 204) return null;
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(dados.erro || "Algo deu errado. Tente novamente.");
+  return dados;
+}
+
+// ---------- minhas apostas (salvas neste aparelho) ----------
+const minhas = {
+  todas: () => JSON.parse(localStorage.getItem("minhasApostas") || "[]"),
+  add(token, nome) {
+    const l = this.todas().filter((x) => x.token !== token);
+    l.push({ token, nome });
+    localStorage.setItem("minhasApostas", JSON.stringify(l));
+  },
+};
+
+// ---------- menu ----------
+const menu = document.getElementById("menu");
+const fundo = document.getElementById("fundo");
+const btnMenu = document.getElementById("menu-btn");
+function abrirMenu(abrir) {
+  menu.classList.toggle("aberto", abrir);
+  menu.setAttribute("aria-hidden", String(!abrir));
+  btnMenu.setAttribute("aria-expanded", String(abrir));
+  fundo.hidden = !abrir;
+}
+btnMenu.onclick = () => abrirMenu(!menu.classList.contains("aberto"));
+fundo.onclick = () => abrirMenu(false);
+menu.addEventListener("click", (e) => { if (e.target.tagName === "A") abrirMenu(false); });
+
+function atualizarMenu(rota) {
+  document.querySelectorAll(".menu a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
+  document.getElementById("link-minha").hidden = minhas.todas().length === 0;
+  document.getElementById("link-admin").textContent = estado.admin ? `Admin: ${estado.admin} (sair)` : "Entrar (admin)";
+}
+
+// ---------- rotas ----------
+async function rotear() {
+  const [rota, param] = location.hash.replace(/^#\/?/, "").split("/");
+  try {
+    estado = await api("GET", "/api/estado");
+    document.getElementById("titulo").textContent = estado.titulo;
+    document.title = estado.titulo;
+  } catch (_) { /* segue com o estado anterior */ }
+  const r = rota || "registrar";
+  atualizarMenu(r);
+  const paginas = { registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
+  conteudo.innerHTML = `<p class="mini">Carregando…</p>`;
+  try {
+    await (paginas[r] || registrar)(param);
+  } catch (e) {
+    conteudo.innerHTML = `<div class="cartao erro">${esc(e.message)}</div>`;
+  }
+}
+window.addEventListener("hashchange", rotear);
+rotear();
+
+// ---------- Registrar ----------
+async function registrar() {
+  if (estado.encerrado) {
+    conteudo.innerHTML = `<h2>Registrar</h2><div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Aposta</a>.</div>`;
+    return;
+  }
+  let escolhido = 0;
+  conteudo.innerHTML = `
+    <h2>Registrar</h2>
+    <div class="cartao">
+      <p>Cada participante escolhe <b>1 número</b> e contribui com <b>${reais(estado.contribuicaoCentavos)}</b>.
+      Depois que um admin aprovar, você verá o QR Code do PIX para pagar.</p>
+      <form id="form">
+        <label for="nome">Seu nome</label>
+        <input id="nome" type="text" maxlength="60" autocomplete="name" required>
+        <label>Seu número da sorte</label>
+        <div class="grade" id="grade"></div>
+        <div class="acoes"><button class="btn" id="enviar" disabled>Registrar aposta</button></div>
+        <div id="msg"></div>
+      </form>
+    </div>`;
+  const grade = document.getElementById("grade");
+  for (let n = 1; n <= 60; n++) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "num";
+    b.textContent = String(n).padStart(2, "0");
+    b.onclick = () => {
+      escolhido = n;
+      grade.querySelectorAll(".num").forEach((x) => x.classList.remove("sel"));
+      b.classList.add("sel");
+      document.getElementById("enviar").disabled = false;
+    };
+    grade.appendChild(b);
+  }
+  document.getElementById("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const nome = document.getElementById("nome").value.trim();
+    const msg = document.getElementById("msg");
+    if (!escolhido) { msg.innerHTML = `<p class="erro">Escolha um número.</p>`; return; }
+    try {
+      const r = await api("POST", "/api/apostadores", { nome, numero: escolhido });
+      minhas.add(r.token, nome);
+      location.hash = `#/minha-aposta/${r.token}`;
+    } catch (err) {
+      msg.innerHTML = `<p class="erro">${esc(err.message)}</p>`;
+    }
+  };
+}
+
+// ---------- Minha aposta ----------
+async function minhaAposta(token) {
+  const lista = minhas.todas();
+  if (!token) {
+    if (lista.length === 1) { location.hash = `#/minha-aposta/${lista[0].token}`; return; }
+    conteudo.innerHTML = `<h2>Minhas apostas</h2><div class="cartao">${
+      lista.length ? lista.map((x) => `<p><a href="#/minha-aposta/${esc(x.token)}">${esc(x.nome)}</a></p>`).join("")
+                   : "<p>Nenhuma aposta registrada neste aparelho.</p>"}</div>`;
+    return;
+  }
+  const d = await api("GET", `/api/minha-aposta/${encodeURIComponent(token)}`);
+  const p = d.apostador;
+  minhas.add(token, p.nome);
+  atualizarMenu("minha-aposta");
+  const link = `${location.origin}/#/minha-aposta/${token}`;
+  let corpo = "";
+  if (p.status === "pendente") corpo = `<p>Seu registro está aguardando aprovação de um admin. Volte a esta página mais tarde.</p>`;
+  if (p.status === "negado") corpo = `<p>Seu registro não foi aprovado. Fale com um dos organizadores.</p>`;
+  if (p.status === "completo") corpo = `<p class="ok"><b>Pagamento confirmado! Você está no bolão. Boa sorte! 🍀</b></p>`;
+  if (d.pix) {
+    corpo = `
+      <p>Aprovado! Pague <b>${reais(d.pix.valorCentavos)}</b> via PIX lendo o QR Code abaixo
+      ou usando o “copia e cola”. Depois que um admin confirmar o pagamento, seu status muda para <b>Completo</b>.</p>
+      <img class="qr" src="/api/minha-aposta/${encodeURIComponent(token)}/qrcode.png" alt="QR Code PIX">
+      <label for="copia">PIX copia e cola</label>
+      <textarea id="copia" class="copia" rows="4" readonly>${esc(d.pix.copiaECola)}</textarea>
+      <div class="acoes"><button class="btn" id="copiar">Copiar código</button></div>
+      <p class="mini">Favorecido: ${esc(d.pix.favorecido)} · Chave PIX: ${esc(d.pix.chave)} · Referência: ${esc(p.referencia)}</p>`;
+  }
+  conteudo.innerHTML = `
+    <h2>Minha aposta</h2>
+    <div class="cartao">
+      <p><b>${esc(p.nome)}</b> · número <span class="bola">${String(p.numero).padStart(2, "0")}</span></p>
+      <p>Status: ${badge(p.status)}</p>
+      ${corpo}
+    </div>
+    <div class="cartao mini">Guarde este link para voltar depois: <br><a href="${esc(link)}">${esc(link)}</a></div>`;
+  const copiar = document.getElementById("copiar");
+  if (copiar) copiar.onclick = async () => {
+    const t = document.getElementById("copia");
+    try { await navigator.clipboard.writeText(t.value); } catch (_) { t.select(); document.execCommand("copy"); }
+    copiar.textContent = "Copiado!";
+  };
+}
+
+// ---------- Apostadores ----------
+let mostrarNegados = false;
+async function apostadores() {
+  const lista = await api("GET", `/api/apostadores${mostrarNegados ? "?negados=1" : ""}`);
+  const adm = !!estado.admin;
+  const linhas = lista.map((p) => `
+    <tr>
+      <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}</td>
+      <td><span class="bola">${String(p.numero).padStart(2, "0")}</span></td>
+      <td>${badge(p.status)}</td>
+      ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
+    </tr>`).join("");
+  conteudo.innerHTML = `
+    <h2>Apostadores</h2>
+    ${estado.encerrado ? `<div class="aviso">Apostas encerradas.</div>` : ""}
+    <div class="cartao">
+      <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
+      ${lista.length ? `<div class="tabela"><table>
+        <thead><tr><th>Nome</th><th>Número</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
+        <tbody>${linhas}</tbody></table></div>` : `<p>Nenhum apostador ainda.</p>`}
+      <div id="msg"></div>
+    </div>`;
+  document.getElementById("negados").onchange = (e) => { mostrarNegados = e.target.checked; apostadores(); };
+  conteudo.querySelectorAll("[data-status]").forEach((b) => b.onclick = () => mudarStatus(b.dataset.id, b.dataset.status));
+  conteudo.querySelectorAll("select[data-id]").forEach((s) => s.onchange = () => mudarStatus(s.dataset.id, s.value));
+}
+
+function acoesAdmin(p) {
+  const btn = (status, txt, cls = "") => `<button class="btn pequeno ${cls}" data-id="${esc(p.id)}" data-status="${status}">${txt}</button>`;
+  let rapidos = "";
+  if (p.status === "pendente") rapidos = btn("aguardando_pagamento", "Aprovar") + " " + btn("negado", "Negar", "perigo");
+  if (p.status === "aguardando_pagamento") rapidos = btn("completo", "Pago");
+  const opcoes = Object.entries(STATUS).map(([v, t]) => `<option value="${v}" ${v === p.status ? "selected" : ""}>${t}</option>`).join("");
+  return `<div class="acoes" style="margin:0">${rapidos}<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select></div>`;
+}
+
+async function mudarStatus(id, status) {
+  try {
+    await api("PATCH", `/api/admin/apostadores/${encodeURIComponent(id)}`, { status });
+    await apostadores();
+  } catch (e) {
+    document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`;
+  }
+}
+
+// ---------- Aposta ----------
+async function aposta() {
+  const d = await api("GET", "/api/aposta");
+  const grade = d.contagem.map((q, i) => `
+    <div class="num ${q ? "sel" : "vazio"}" title="${q} aposta(s)">${String(i + 1).padStart(2, "0")}${q ? `<span class="qtd">${q}</span>` : ""}</div>`).join("");
+  const bolas = (nums) => nums.map((n) => n == null ? `<span class="bola q">?</span>` : `<span class="bola">${String(n).padStart(2, "0")}</span>`).join("");
+  const jogos = d.apostas.length
+    ? d.apostas.map((a, i) => `
+        <div class="cartao">
+          <b>Jogo ${i + 1}</b> · ${a.quantidade} números · ${reais(a.custoCentavos)}
+          <div class="bolas">${bolas(a.numeros)}</div>
+        </div>`).join("")
+    : `<div class="cartao"><p>Ainda não há dinheiro suficiente para um jogo (${reais(estado.apostaSimplesCentavos)} o jogo simples).</p></div>`;
+  const adm = estado.admin ? `
+    <div class="cartao">
+      <b>Administração</b>
+      <p class="mini">Sortear encerra novas apostas e muda para “Negado” todos que estão “Pendente” ou “Aguardando Pagamento”.
+      Você ainda pode alterar status depois, e os jogos são recalculados.</p>
+      <div class="acoes">
+        ${d.encerrado ? `<button class="btn sec" id="reabrir">Reabrir apostas</button>` : `<button class="btn" id="sortear">Sortear apostas</button>`}
+      </div>
+      <div id="msg"></div>
+    </div>` : "";
+  conteudo.innerHTML = `
+    <h2>Aposta</h2>
+    ${d.encerrado ? `<div class="aviso">Apostas encerradas${d.sorteadoEm ? " em " + dataHora(d.sorteadoEm) : ""}. Estes são os jogos do bolão.</div>` : ""}
+    <div class="cartao">
+      <div class="mini">Total arrecadado (${d.completos} ${d.completos === 1 ? "participante" : "participantes"} com status Completo)</div>
+      <div class="total">${reais(d.totalCentavos)}</div>
+      ${d.saldoCentavos ? `<div class="mini">Saldo que não forma um jogo: ${reais(d.saldoCentavos)}</div>` : ""}
+    </div>
+    ${adm}
+    <div class="cartao">
+      <b>Números escolhidos</b>
+      <p class="mini">Quantas pessoas (com status Completo) escolheram cada número.</p>
+      <div class="grade">${grade}</div>
+    </div>
+    <h3>Jogos que serão feitos</h3>
+    ${jogos}`;
+  const sortear = document.getElementById("sortear");
+  if (sortear) sortear.onclick = async () => {
+    if (!confirm("Sortear agora? Novas apostas serão encerradas e quem não pagou ficará como Negado.")) return;
+    try { await api("POST", "/api/admin/sortear"); rotear(); } catch (e) { document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+  };
+  const reabrir = document.getElementById("reabrir");
+  if (reabrir) reabrir.onclick = async () => {
+    if (!confirm("Reabrir as apostas? Novas pessoas poderão se registrar.")) return;
+    try { await api("POST", "/api/admin/reabrir"); rotear(); } catch (e) { document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+  };
+}
+
+// ---------- Admin ----------
+async function admin() {
+  if (estado.admin) {
+    await api("POST", "/api/admin/logout");
+    location.hash = "#/apostadores";
+    return;
+  }
+  conteudo.innerHTML = `
+    <h2>Entrar como admin</h2>
+    <div class="cartao">
+      <form id="form">
+        <label for="usuario">Usuário</label>
+        <input id="usuario" type="text" autocomplete="username" required>
+        <label for="senha">Senha</label>
+        <input id="senha" type="password" autocomplete="current-password" required>
+        <div class="acoes"><button class="btn">Entrar</button></div>
+        <div id="msg"></div>
+      </form>
+    </div>`;
+  document.getElementById("form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/api/admin/login", {
+        usuario: document.getElementById("usuario").value,
+        senha: document.getElementById("senha").value,
+      });
+      location.hash = "#/apostadores";
+    } catch (err) {
+      document.getElementById("msg").innerHTML = `<p class="erro">${esc(err.message)}</p>`;
+    }
+  };
+}
