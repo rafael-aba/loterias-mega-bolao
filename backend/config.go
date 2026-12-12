@@ -35,6 +35,8 @@ type Config struct {
 		BetPrice float64 `yaml:"bet_price"`
 		// MaxNumbers is the biggest bet allowed (Mega-Sena allows 6 to 20).
 		MaxNumbers int `yaml:"max_numbers"`
+		// NumbersPerPerson is how many different numbers each person suggests.
+		NumbersPerPerson int `yaml:"numbers_per_person"`
 	} `yaml:"bolao"`
 }
 
@@ -55,6 +57,7 @@ func defaultConfig() Config {
 	c.Bolao.Contribution = 12
 	c.Bolao.BetPrice = 6
 	c.Bolao.MaxNumbers = 20
+	c.Bolao.NumbersPerPerson = 2
 	return c
 }
 
@@ -98,6 +101,9 @@ func (c Config) validate() error {
 	}
 	if c.Bolao.MaxNumbers < 6 || c.Bolao.MaxNumbers > 20 {
 		errs = append(errs, errors.New("bolao.max_numbers deve estar entre 6 e 20"))
+	}
+	if c.Bolao.NumbersPerPerson < 1 || c.Bolao.NumbersPerPerson > 6 {
+		errs = append(errs, errors.New("bolao.numbers_per_person deve estar entre 1 e 6"))
 	}
 	return errors.Join(errs...)
 }

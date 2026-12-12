@@ -26,14 +26,28 @@ func (s Status) Valid() bool {
 }
 
 type Player struct {
-	ID        string    `bson:"_id" json:"id"`
-	Name      string    `bson:"name" json:"nome"`
-	Number    int       `bson:"number" json:"numero"`
-	Status    Status    `bson:"status" json:"status"`
-	Token     string    `bson:"token" json:"-"`
-	TxID      string    `bson:"txid" json:"-"`
-	CreatedAt time.Time `bson:"created_at" json:"criadoEm"`
-	UpdatedAt time.Time `bson:"updated_at" json:"atualizadoEm"`
+	ID      string `bson:"_id" json:"id"`
+	Name    string `bson:"name" json:"nome"`
+	Numbers []int  `bson:"numbers" json:"numeros"`
+	// LegacyNumber holds the single pick of registrations made before
+	// people picked more than one number.
+	LegacyNumber int       `bson:"number,omitempty" json:"-"`
+	Status       Status    `bson:"status" json:"status"`
+	Token        string    `bson:"token" json:"-"`
+	TxID         string    `bson:"txid" json:"-"`
+	CreatedAt    time.Time `bson:"created_at" json:"criadoEm"`
+	UpdatedAt    time.Time `bson:"updated_at" json:"atualizadoEm"`
+}
+
+// Picks returns the numbers this person suggested.
+func (p Player) Picks() []int {
+	if len(p.Numbers) > 0 {
+		return p.Numbers
+	}
+	if p.LegacyNumber > 0 {
+		return []int{p.LegacyNumber}
+	}
+	return []int{}
 }
 
 // Round holds the state of the bolão.

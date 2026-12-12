@@ -11,6 +11,7 @@ let estado = { admin: "", encerrado: false, contribuicaoCentavos: 1200 };
 const conteudo = document.getElementById("conteudo");
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const bolasDe = (nums) => (nums || []).map((n) => `<span class="bola">${String(n).padStart(2, "0")}</span>`).join(" ");
 const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const badge = (s) => `<span class="status st-${s}">${STATUS[s] || s}</span>`;
 const dataHora = (d) => new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -101,49 +102,61 @@ async function registrar() {
     conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Resumo do Bolão</a>.</div>`;
     return;
   }
-  let escolhido = 0;
+  const qtd = estado.numerosPorPessoa || 2;
+  const txtQtd = qtd === 1 ? "1 número" : `${qtd} números diferentes`;
+  let escolhidos = [];
   conteudo.innerHTML = `
-    
     <div class="cartao">
-      <p>Cada participante escolhe <b>1 número</b> e contribui com <b>${reais(estado.contribuicaoCentavos)}</b>.
+      <p>Cada participante escolhe <b>${txtQtd}</b> e contribui com <b>${reais(estado.contribuicaoCentavos)}</b>.
       Depois que um admin aprovar, você verá o QR Code do PIX para pagar.</p>
       <form id="form">
         <label for="nome">Seu nome</label>
         <input id="nome" type="text" maxlength="60" autocomplete="name" required>
-        <label>Seu número da sorte</label>
-        <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 Número aleatório</button></div>
+        <label>${qtd === 1 ? "Seu número da sorte" : "Seus números da sorte"} <span class="mini" id="contador"></span></label>
+        <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 ${qtd === 1 ? "Número aleatório" : "Números aleatórios"}</button></div>
         <div class="grade" id="grade"></div>
         <div class="acoes"><button class="btn" id="enviar" disabled>Registrar aposta</button></div>
         <div id="msg"></div>
       </form>
     </div>`;
   const grade = document.getElementById("grade");
+  const atualizar = () => {
+    [...grade.children].forEach((b, i) => b.classList.toggle("sel", escolhidos.includes(i + 1)));
+    document.getElementById("contador").textContent = `(${escolhidos.length} de ${qtd})`;
+    document.getElementById("enviar").disabled = escolhidos.length !== qtd;
+  };
   for (let n = 1; n <= 60; n++) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "num";
     b.textContent = String(n).padStart(2, "0");
     b.onclick = () => {
-      escolhido = n;
-      grade.querySelectorAll(".num").forEach((x) => x.classList.remove("sel"));
-      b.classList.add("sel");
-      document.getElementById("enviar").disabled = false;
+      if (escolhidos.includes(n)) escolhidos = escolhidos.filter((x) => x !== n);
+      else {
+        escolhidos.push(n);
+        if (escolhidos.length > qtd) escolhidos.shift(); // troca o mais antigo
+      }
+      atualizar();
     };
     grade.appendChild(b);
   }
+  atualizar();
   document.getElementById("aleatorio").onclick = () => {
-    const n = 1 + Math.floor(Math.random() * 60);
-    const b = grade.children[n - 1];
-    b.click();
-    b.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const todos = Array.from({ length: 60 }, (_, i) => i + 1);
+    escolhidos = [];
+    while (escolhidos.length < qtd) {
+      const [n] = todos.splice(Math.floor(Math.random() * todos.length), 1);
+      escolhidos.push(n);
+    }
+    atualizar();
   };
   document.getElementById("form").onsubmit = async (e) => {
     e.preventDefault();
     const nome = document.getElementById("nome").value.trim();
     const msg = document.getElementById("msg");
-    if (!escolhido) { msg.innerHTML = `<p class="erro">Escolha um número.</p>`; return; }
+    if (escolhidos.length !== qtd) { msg.innerHTML = `<p class="erro">Escolha ${txtQtd}.</p>`; return; }
     try {
-      const r = await api("POST", "/api/apostadores", { nome, numero: escolhido });
+      const r = await api("POST", "/api/apostadores", { nome, numeros: [...escolhidos].sort((a, b) => a - b) });
       minhas.add(r.token, nome);
       location.hash = `#/minha-aposta/${r.token}`;
     } catch (err) {
@@ -184,7 +197,7 @@ async function minhaAposta(token) {
   conteudo.innerHTML = `
     
     <div class="cartao">
-      <p><b>${esc(p.nome)}</b> · número <span class="bola">${String(p.numero).padStart(2, "0")}</span></p>
+      <p><b>${esc(p.nome)}</b> · ${(p.numeros || []).length === 1 ? "número" : "números"} ${bolasDe(p.numeros)}</p>
       <p>Status: ${badge(p.status)}</p>
       ${corpo}
     </div>
@@ -205,7 +218,7 @@ async function apostadores() {
   const linhas = lista.map((p) => `
     <tr>
       <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}</td>
-      <td><span class="bola">${String(p.numero).padStart(2, "0")}</span></td>
+      <td><div class="bolas" style="margin:0;flex-wrap:nowrap">${bolasDe(p.numeros)}</div></td>
       <td>${badge(p.status)}</td>
       ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
     </tr>`).join("");
@@ -215,7 +228,7 @@ async function apostadores() {
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
       ${lista.length ? `<div class="tabela"><table>
-        <thead><tr><th>Nome</th><th>Número</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
+        <thead><tr><th>Nome</th><th>Números</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
         <tbody>${linhas}</tbody></table></div>` : `<p>Nenhum apostador ainda.</p>`}
       <div id="msg"></div>
     </div>`;

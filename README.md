@@ -2,7 +2,7 @@
 
 Site (em português) e backend em Go para organizar o bolão da família.
 
-- **Registrar:** a pessoa informa o nome e escolhe 1 número (1 a 60). Status: *Pendente*.
+- **Registrar:** a pessoa informa o nome e escolhe 2 números diferentes (1 a 60). Status: *Pendente*.
 - **Apostadores:** lista de participantes, números e status. Quem está *Negado* fica oculto, com filtro para mostrar.
   Admins aprovam (*Aguardando Pagamento*), negam (*Negado*) ou confirmam o pagamento (*Completo*).
 - **Minha aposta:** link privado de cada participante; depois de aprovado mostra o QR Code PIX (R$12) para o CPF configurado.

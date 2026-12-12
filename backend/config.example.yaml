@@ -28,3 +28,4 @@ bolao:
   contribution: 12  # R$ por pessoa
   bet_price: 6      # R$ do jogo simples (6 números) da Mega-Sena
   max_numbers: 20   # maior jogo permitido (6 a 20 números)
+  numbers_per_person: 2  # quantos números diferentes cada pessoa escolhe

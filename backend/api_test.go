@@ -45,14 +45,20 @@ func TestFlow(t *testing.T) {
 	anon := ts.Client()
 
 	var reg struct{ ID, Token string }
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Ana", "numero": 10}, &reg); code != 201 {
+	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Ana", "numeros": []int{10, 11}}, &reg); code != 201 {
 		t.Fatalf("register = %d", code)
 	}
 	var other struct{ ID, Token string }
-	call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Beto", "numero": 20}, &other)
+	call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Beto", "numeros": []int{20, 21}}, &other)
 
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "X", "numero": 61}, nil); code != 400 {
+	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "X", "numeros": []int{1, 61}}, nil); code != 400 {
 		t.Errorf("invalid register = %d", code)
+	}
+
+	for _, bad := range [][]int{{5}, {5, 5}, {1, 2, 3}} {
+		if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Zé", "numeros": bad}, nil); code != 400 {
+			t.Errorf("register %v = %d", bad, code)
+		}
 	}
 
 	// No PIX while pending.
@@ -97,7 +103,7 @@ func TestFlow(t *testing.T) {
 		Count   []int `json:"contagem"`
 	}
 	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
-	if plan.Total != 1200 || len(plan.Apostas) != 2 || plan.Count[9] != 1 {
+	if plan.Total != 1200 || len(plan.Apostas) != 2 || plan.Count[9] != 1 || plan.Count[10] != 1 {
 		t.Fatalf("plan = %+v", plan)
 	}
 
@@ -117,7 +123,7 @@ func TestFlow(t *testing.T) {
 	if _, ok := list[0]["referencia"]; ok {
 		t.Error("reference leaked to anonymous list")
 	}
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Caio", "numero": 3}, nil); code != 409 {
+	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Caio", "numeros": []int{3, 4}}, nil); code != 409 {
 		t.Errorf("register after draw = %d", code)
 	}
 

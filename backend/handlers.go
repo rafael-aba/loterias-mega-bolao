@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,13 +75,14 @@ func (s *server) getState(w http.ResponseWriter, r *http.Request) {
 		"encerrado":             round.Closed,
 		"sorteadoEm":            round.DrawnAt,
 		"admin":                 s.auth.user(r),
+		"numerosPorPessoa":      s.cfg.Bolao.NumbersPerPerson,
 	})
 }
 
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Nome   string `json:"nome"`
-		Numero int    `json:"numero"`
+		Nome    string `json:"nome"`
+		Numeros []int  `json:"numeros"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "dados inválidos")
@@ -90,10 +93,20 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "informe um nome entre 2 e 60 letras")
 		return
 	}
-	if in.Numero < 1 || in.Numero > 60 {
-		writeErr(w, http.StatusBadRequest, "escolha um número de 1 a 60")
+	want := s.cfg.Bolao.NumbersPerPerson
+	if len(in.Numeros) != want {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want))
 		return
 	}
+	seen := map[int]bool{}
+	for _, n := range in.Numeros {
+		if n < 1 || n > 60 || seen[n] {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want))
+			return
+		}
+		seen[n] = true
+	}
+	slices.Sort(in.Numeros)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -108,7 +121,7 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	p := Player{
-		ID: randomHex(8), Name: in.Nome, Number: in.Numero, Status: StatusPendente,
+		ID: randomHex(8), Name: in.Nome, Numbers: in.Numeros, Status: StatusPendente,
 		Token: randomHex(16), TxID: newTxID(), CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.CreatePlayer(r.Context(), p); err != nil {
@@ -121,6 +134,11 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 type playerView struct {
 	Player
 	TxID string `json:"referencia,omitempty"`
+}
+
+func newView(p Player, txid string) playerView {
+	p.Numbers = p.Picks()
+	return playerView{Player: p, TxID: txid}
 }
 
 func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +154,7 @@ func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
 		if p.Status == StatusNegado && !showDenied {
 			continue
 		}
-		v := playerView{Player: p}
+		v := newView(p, "")
 		if admin {
 			v.TxID = p.TxID
 		}
@@ -158,7 +176,7 @@ func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	out := map[string]any{"apostador": playerView{Player: p, TxID: p.TxID}}
+	out := map[string]any{"apostador": newView(p, p.TxID)}
 	if p.Status == StatusAguardando {
 		out["pix"] = map[string]any{
 			"copiaECola":    s.pixFor(p),
@@ -198,17 +216,19 @@ func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var nums []int
+	people := 0
 	for _, p := range players {
 		if p.Status == StatusCompleto {
-			nums = append(nums, p.Number)
+			nums = append(nums, p.Picks()...)
+			people++
 		}
 	}
-	plan := planBets(nums, toCents(s.cfg.Bolao.Contribution), toCents(s.cfg.Bolao.BetPrice), s.cfg.Bolao.MaxNumbers)
+	plan := planBets(nums, people, toCents(s.cfg.Bolao.Contribution), toCents(s.cfg.Bolao.BetPrice), s.cfg.Bolao.MaxNumbers)
 	counts := make([]int, 60)
 	copy(counts, plan.Counts[1:])
 	writeJSON(w, http.StatusOK, map[string]any{
 		"contagem":      counts,
-		"completos":     len(nums),
+		"completos":     people,
 		"totalCentavos": plan.Total,
 		"apostas":       plan.Bets,
 		"saldoCentavos": plan.Remainder,
@@ -258,7 +278,7 @@ func (s *server) setStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("admin %s: %s (%s) -> %s", s.auth.user(r), p.Name, p.ID, p.Status)
-	writeJSON(w, http.StatusOK, playerView{Player: p, TxID: p.TxID})
+	writeJSON(w, http.StatusOK, newView(p, p.TxID))
 }
 
 func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
@@ -270,7 +290,7 @@ func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	log.Printf("admin %s: excluiu %s (%s, número %d, %s)", s.auth.user(r), p.Name, p.ID, p.Number, p.Status)
+	log.Printf("admin %s: excluiu %s (%s, números %v, %s)", s.auth.user(r), p.Name, p.ID, p.Picks(), p.Status)
 	w.WriteHeader(http.StatusNoContent)
 }
 
