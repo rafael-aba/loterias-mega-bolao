@@ -216,8 +216,9 @@ let mostrarNegados = false;
 async function apostadores() {
   const lista = await api("GET", `/api/apostadores${mostrarNegados ? "?negados=1" : ""}`);
   const adm = !!estado.admin;
-  const linhas = lista.map((p) => `
+  const linhas = lista.map((p, i) => `
     <tr>
+      <td class="pos">${i + 1}</td>
       <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}</td>
       <td><div class="bolas" style="margin:0;flex-wrap:nowrap">${bolasDe(p.numeros)}</div></td>
       <td>${badge(p.status)}${p.invalido ? `<div><span class="status st-negado" title="Precisa de ${estado.numerosPorPessoa || 2} números">Inválida</span></div>` : ""}</td>
@@ -229,8 +230,8 @@ async function apostadores() {
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
       ${lista.length ? `<div class="tabela"><table class="${adm ? "tabela-admin" : ""}">
-        <colgroup><col class="c-nome"><col class="c-numeros"><col class="c-status">${adm ? `<col class="c-acoes">` : ""}</colgroup>
-        <thead><tr><th>Nome</th><th>Números</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
+        <colgroup><col class="c-pos"><col class="c-nome"><col class="c-numeros"><col class="c-status">${adm ? `<col class="c-acoes">` : ""}</colgroup>
+        <thead><tr><th>#</th><th>Nome</th><th>Números</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
         <tbody>${linhas}</tbody></table></div>` : `<p>Nenhum apostador ainda.</p>`}
       <div id="msg"></div>
     </div>`;
