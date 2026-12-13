@@ -359,6 +359,32 @@ func (s *server) reopen(w http.ResponseWriter, r *http.Request) {
 
 // ---------- apostadores ----------
 
+const msgPhone = "informe seu WhatsApp com DDD, por exemplo (11) 91234-5678"
+
+// normPhone keeps only the digits of a WhatsApp number and adds Brazil's
+// country code (55) when it is missing. A number typed with "+" keeps its
+// own country code.
+func normPhone(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	intl := strings.HasPrefix(s, "+")
+	var d strings.Builder
+	for _, c := range s {
+		if c >= '0' && c <= '9' {
+			d.WriteRune(c)
+		}
+	}
+	n := d.String()
+	switch {
+	case intl && len(n) >= 10 && len(n) <= 15:
+		return n, true
+	case len(n) == 10 || len(n) == 11:
+		return "55" + n, true
+	case (len(n) == 12 || len(n) == 13) && strings.HasPrefix(n, "55"):
+		return n, true
+	}
+	return "", false
+}
+
 // checkBet normalizes and validates a bet's name and numbers for bolão b.
 // It returns an error message for the user, or "" when the bet is valid.
 func checkBet(b Bolao, nome string, numeros []int) (string, []int, string) {
@@ -386,11 +412,15 @@ func checkBet(b Bolao, nome string, numeros []int) (string, []int, string) {
 	return nome, numeros, ""
 }
 
+// betInput is what a player sends when betting or editing a bet.
+type betInput struct {
+	Nome     string `json:"nome"`
+	Telefone string `json:"telefone"`
+	Numeros  []int  `json:"numeros"`
+}
+
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Nome    string `json:"nome"`
-		Numeros []int  `json:"numeros"`
-	}
+	var in betInput
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "dados inválidos")
 		return
@@ -405,6 +435,11 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Nome, in.Numeros = nome, nums
+	tel, ok := normPhone(in.Telefone)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, msgPhone)
+		return
+	}
 
 	switch b.Phase(s.now()) {
 	case "em_breve":
@@ -434,7 +469,7 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	p := Player{
-		ID: randomHex(8), BolaoID: b.ID, Name: in.Nome, Numbers: in.Numeros, Status: StatusPendente,
+		ID: randomHex(8), BolaoID: b.ID, Name: in.Nome, Phone: tel, Numbers: in.Numeros, Status: StatusPendente,
 		Token: randomHex(16), TxID: newTxID(), CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.CreatePlayer(r.Context(), p); err != nil {
@@ -450,6 +485,8 @@ type playerView struct {
 	Invalid bool   `json:"invalido,omitempty"`
 	// AdminToken is shown only to admins, so they can resend a player's link.
 	AdminToken string `json:"token,omitempty"`
+	// Phone is shown only to admins and to the bet's owner.
+	Phone string `json:"telefone,omitempty"`
 }
 
 func validPicks(b Bolao, p Player) bool { return len(p.Numbers) == b.NumbersPerPerson }
@@ -482,6 +519,7 @@ func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
 		if admin {
 			v.TxID = p.TxID
 			v.AdminToken = p.Token
+			v.Phone = p.Phone
 		}
 		out = append(out, v)
 	}
@@ -523,7 +561,9 @@ func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	out := map[string]any{"apostador": viewPlayer(b, p, p.TxID), "bolao": s.viewBolao(b, false)}
+	v := viewPlayer(b, p, p.TxID)
+	v.Phone = p.Phone
+	out := map[string]any{"apostador": v, "bolao": s.viewBolao(b, false)}
 	if p.Status == StatusAguardando {
 		out["pix"] = map[string]any{
 			"copiaECola":    pixFor(b, p),
@@ -538,10 +578,7 @@ func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
 // editMyBet lets the owner of a bet (whoever has its private code) change
 // the name and numbers while the bolão is still open. The status is kept.
 func (s *server) editMyBet(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Nome    string `json:"nome"`
-		Numeros []int  `json:"numeros"`
-	}
+	var in betInput
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "dados inválidos")
 		return
@@ -563,6 +600,11 @@ func (s *server) editMyBet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	tel, ok := normPhone(in.Telefone)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, msgPhone)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, err := s.store.GetBolao(r.Context(), b.ID)
@@ -574,7 +616,7 @@ func (s *server) editMyBet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "as apostas deste bolão já foram encerradas; não dá mais para editar")
 		return
 	}
-	p, err = s.store.UpdateBet(r.Context(), p.ID, nome, nums)
+	p, err = s.store.UpdateBet(r.Context(), p.ID, nome, tel, nums)
 	if errors.Is(err, ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "aposta não encontrada")
 		return
@@ -582,7 +624,9 @@ func (s *server) editMyBet(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"apostador": viewPlayer(cur, p, p.TxID)})
+	v := viewPlayer(cur, p, p.TxID)
+	v.Phone = p.Phone
+	writeJSON(w, http.StatusOK, map[string]any{"apostador": v})
 }
 
 func (s *server) myQR(w http.ResponseWriter, r *http.Request) {

@@ -88,21 +88,21 @@ func TestFlow(t *testing.T) {
 	anon := ts.Client()
 
 	var reg struct{ ID, Token string }
-	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{10, 11}}, &reg); code != 201 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{10, 11}}, &reg); code != 201 {
 		t.Fatalf("register = %d", code)
 	}
 	var other struct{ ID, Token string }
-	call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Beto Lima", "numeros": []int{20, 21}}, &other)
+	call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Beto Lima", "telefone": "(11) 91234-5678", "numeros": []int{20, 21}}, &other)
 
-	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Ana", "numeros": []int{1, 2}}, nil); code != 400 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Ana", "telefone": "(11) 91234-5678", "numeros": []int{1, 2}}, nil); code != 400 {
 		t.Errorf("first name only = %d", code)
 	}
-	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "X Y", "numeros": []int{1, 61}}, nil); code != 400 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "X Y", "telefone": "(11) 91234-5678", "numeros": []int{1, 61}}, nil); code != 400 {
 		t.Errorf("invalid register = %d", code)
 	}
 
 	for _, bad := range [][]int{{5}, {5, 5}, {1, 2, 3}} {
-		if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Zé Silva", "numeros": bad}, nil); code != 400 {
+		if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Zé Silva", "telefone": "(11) 91234-5678", "numeros": bad}, nil); code != 400 {
 			t.Errorf("register %v = %d", bad, code)
 		}
 	}
@@ -177,7 +177,7 @@ func TestFlow(t *testing.T) {
 	if adminList[0]["token"] != reg.Token {
 		t.Errorf("admin should see the token, got %v", adminList[0]["token"])
 	}
-	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Caio Reis", "numeros": []int{3, 4}}, nil); code != 409 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Caio Reis", "telefone": "(11) 91234-5678", "numeros": []int{3, 4}}, nil); code != 409 {
 		t.Errorf("register after draw = %d", code)
 	}
 

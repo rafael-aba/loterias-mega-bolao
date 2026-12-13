@@ -34,6 +34,7 @@ type Player struct {
 	BolaoID   string    `bson:"bolao_id" json:"bolaoId"`
 	Name      string    `bson:"name" json:"nome"`
 	Numbers   []int     `bson:"numbers" json:"numeros"`
+	Phone     string    `bson:"phone,omitempty" json:"-"` // WhatsApp, only digits with country code; shown to admins and the owner
 	Status    Status    `bson:"status" json:"status"`
 	Token     string    `bson:"token" json:"-"`
 	TxID      string    `bson:"txid" json:"-"`
@@ -92,7 +93,7 @@ type Store interface {
 	ListPlayers(ctx context.Context, bolaoID string) ([]Player, error)
 	PlayerByToken(ctx context.Context, token string) (Player, error)
 	SetStatus(ctx context.Context, id string, s Status) (Player, error)
-	UpdateBet(ctx context.Context, id, name string, numbers []int) (Player, error)
+	UpdateBet(ctx context.Context, id, name, phone string, numbers []int) (Player, error)
 	DeletePlayer(ctx context.Context, id string) (Player, error)
 
 	// Draw closes the bolão and denies everyone still pendente or aguardando.

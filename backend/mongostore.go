@@ -93,12 +93,12 @@ func (s *mongoStore) SetStatus(ctx context.Context, id string, st Status) (Playe
 	return p, notFound(err)
 }
 
-func (s *mongoStore) UpdateBet(ctx context.Context, id, name string, numbers []int) (Player, error) {
+func (s *mongoStore) UpdateBet(ctx context.Context, id, name, phone string, numbers []int) (Player, error) {
 	var p Player
 	err := s.players.FindOneAndUpdate(ctx,
 		bson.D{{Key: "_id", Value: id}},
 		bson.D{{Key: "$set", Value: bson.D{
-			{Key: "name", Value: name}, {Key: "numbers", Value: numbers}, {Key: "updated_at", Value: time.Now()},
+			{Key: "name", Value: name}, {Key: "phone", Value: phone}, {Key: "numbers", Value: numbers}, {Key: "updated_at", Value: time.Now()},
 		}}},
 		options.FindOneAndUpdate().SetReturnDocument(options.After),
 	).Decode(&p)

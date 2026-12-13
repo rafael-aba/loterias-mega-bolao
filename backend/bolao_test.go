@@ -100,7 +100,7 @@ func TestBolaoDatesAndAutoClose(t *testing.T) {
 	s, ts, admin := newTestServer(t, st)
 	s.now = func() time.Time { return now }
 	anon := ts.Client()
-	reg := map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}
+	reg := map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{1, 2}}
 
 	if code := call(t, anon, "POST", ts.URL+"/api/boloes/b/apostadores", reg, nil); code != 409 {
 		t.Errorf("before start = %d, want 409", code)
@@ -137,7 +137,7 @@ func TestBoloesAreSeparate(t *testing.T) {
 	st.SaveBolao(context.Background(), testBolao("b", past, nil))
 	_, ts, admin := newTestServer(t, st)
 	var ra struct{ ID, Token string }
-	call(t, ts.Client(), "POST", ts.URL+"/api/boloes/a/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}, &ra)
+	call(t, ts.Client(), "POST", ts.URL+"/api/boloes/a/apostadores", map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{1, 2}}, &ra)
 	call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+ra.ID, map[string]string{"status": "completo"}, nil)
 	var la, lb []map[string]any
 	call(t, ts.Client(), "GET", ts.URL+"/api/boloes/a/apostadores", nil, &la)
@@ -189,17 +189,17 @@ func TestEditMyBet(t *testing.T) {
 	s.now = func() time.Time { return now }
 	anon := ts.Client()
 	var r struct{ ID, Token string }
-	call(t, anon, "POST", ts.URL+"/api/boloes/b/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}, &r)
+	call(t, anon, "POST", ts.URL+"/api/boloes/b/apostadores", map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{1, 2}}, &r)
 	call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+r.ID, map[string]string{"status": "completo"}, nil)
 	url := ts.URL + "/api/minha-aposta/" + r.Token
 
-	if code := call(t, anon, "PUT", url, map[string]any{"nome": "Ana Souza", "numeros": []int{3, 3}}, nil); code != 400 {
+	if code := call(t, anon, "PUT", url, map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{3, 3}}, nil); code != 400 {
 		t.Errorf("repeated numbers = %d, want 400", code)
 	}
-	if code := call(t, anon, "PUT", ts.URL+"/api/minha-aposta/nao-existe", map[string]any{"nome": "Ana Souza", "numeros": []int{3, 4}}, nil); code != 404 {
+	if code := call(t, anon, "PUT", ts.URL+"/api/minha-aposta/nao-existe", map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{3, 4}}, nil); code != 404 {
 		t.Errorf("unknown token = %d, want 404", code)
 	}
-	if code := call(t, anon, "PUT", url, map[string]any{"nome": "  Ana  Maria Souza ", "numeros": []int{40, 7}}, nil); code != 200 {
+	if code := call(t, anon, "PUT", url, map[string]any{"nome": "  Ana  Maria Souza ", "telefone": "(11) 91234-5678", "numeros": []int{40, 7}}, nil); code != 200 {
 		t.Fatalf("edit = %d", code)
 	}
 	p, _ := st.PlayerByToken(context.Background(), r.Token)
@@ -209,11 +209,55 @@ func TestEditMyBet(t *testing.T) {
 
 	// Once the bolão ends, the bet can no longer be edited.
 	now = end.Add(time.Second)
-	if code := call(t, anon, "PUT", url, map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}, nil); code != 409 {
+	if code := call(t, anon, "PUT", url, map[string]any{"nome": "Ana Souza", "telefone": "(11) 91234-5678", "numeros": []int{1, 2}}, nil); code != 409 {
 		t.Errorf("after end = %d, want 409", code)
 	}
 	p, _ = st.PlayerByToken(context.Background(), r.Token)
 	if !slices.Equal(p.Numbers, []int{7, 40}) {
 		t.Errorf("numbers changed after end: %v", p.Numbers)
+	}
+}
+
+func TestNormPhone(t *testing.T) {
+	for in, want := range map[string]string{
+		"(11) 91234-5678":   "5511912345678",
+		"11 3456-7890":      "551134567890",
+		"+55 11 91234-5678": "5511912345678",
+		"5511912345678":     "5511912345678",
+		"+351 912 345 678":  "351912345678",
+		"91234-5678":        "",
+		"":                  "",
+		"abc":               "",
+	} {
+		got, ok := normPhone(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("normPhone(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+}
+
+func TestPhoneOnlyForAdminsAndOwner(t *testing.T) {
+	st := newMemStore()
+	st.SaveBolao(context.Background(), testBolao("b", time.Now().Add(-time.Hour), nil))
+	_, ts, admin := newTestServer(t, st)
+	anon := ts.Client()
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/b/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}, nil); code != 400 {
+		t.Errorf("without phone = %d, want 400", code)
+	}
+	var r struct{ ID, Token string }
+	call(t, anon, "POST", ts.URL+"/api/boloes/b/apostadores", map[string]any{"nome": "Ana Souza", "telefone": "(21) 99876-5432", "numeros": []int{1, 2}}, &r)
+	var pub, adm []map[string]any
+	call(t, anon, "GET", ts.URL+"/api/boloes/b/apostadores", nil, &pub)
+	call(t, admin, "GET", ts.URL+"/api/boloes/b/apostadores", nil, &adm)
+	if _, ok := pub[0]["telefone"]; ok {
+		t.Errorf("public list shows phone: %v", pub[0])
+	}
+	if adm[0]["telefone"] != "5521998765432" {
+		t.Errorf("admin phone = %v", adm[0]["telefone"])
+	}
+	var mine struct{ Apostador map[string]any }
+	call(t, anon, "GET", ts.URL+"/api/minha-aposta/"+r.Token, nil, &mine)
+	if mine.Apostador["telefone"] != "5521998765432" {
+		t.Errorf("owner phone = %v", mine.Apostador["telefone"])
 	}
 }

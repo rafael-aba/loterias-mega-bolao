@@ -118,10 +118,10 @@ button.sec:hover { background: var(--ativo); }
 main:has(.tabela-admin) { max-width: 1140px; }
 col.c-numeros { width: 104px; }
 col.c-status { width: 180px; }
-col.c-acoes { width: 480px; }
+col.c-acoes { width: 560px; }
 td { vertical-align: middle; }
 .acoes-admin { display: flex; align-items: center; gap: 8px; }
-.acoes-admin .rapidos { width: 140px; flex: none; display: flex; gap: 6px; }
+.acoes-admin .rapidos { width: 220px; flex: none; display: flex; gap: 6px; }
 .acoes-admin select.sel-status { width: 170px; flex: none; }
 col.c-pos { width: 40px; }
 td.pos { color: var(--cinza); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -167,3 +167,7 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .abas a .icone { font-size: 1.6rem; line-height: 1; }
 .abas a.ativa { color: var(--verde-escuro); background: var(--ativo); border-top-color: var(--verde); }
 .abas a:active { background: var(--ativo); }
+
+a.btn.zap { background: #25d366; color: #0b2e17; text-decoration: none; display: inline-flex; align-items: center; border-radius: 8px; padding: 6px 10px; font-size: .85rem; font-weight: 700; white-space: nowrap; }
+a.btn.zap:hover { background: #1ebe5b; }
+.tabela-admin { min-width: 1000px; }

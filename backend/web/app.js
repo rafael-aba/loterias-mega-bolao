@@ -20,6 +20,11 @@ const conteudo = document.getElementById("conteudo");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const bolasDe = (nums) => (nums || []).map((n) => `<span class="bola">${String(n).padStart(2, "0")}</span>`).join(" ");
 const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Mostra um WhatsApp guardado só com dígitos (5511912345678) como +55 (11) 91234-5678.
+function fmtTel(t) {
+  const m = String(t || "").match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : (t ? `+${t}` : "");
+}
 const badge = (s) => `<span class="status st-${s}">${STATUS[s] || s}</span>`;
 // Partes de uma data no horário de Brasília: { ano, mes, dia, hora, min } (24 horas).
 function partesSP(d) {
@@ -275,13 +280,13 @@ async function instrucoes() {
     <div class="cartao instrucoes">
       <h3>Como funciona</h3>
       <ol class="passos">
-        <li><b>Faça sua aposta.</b> Em <a href="${urlB("/apostar")}">Apostar</a>, informe seu nome e escolha seus ${qtd} números.
+        <li><b>Faça sua aposta.</b> Em <a href="${urlB("/apostar")}">Apostar</a>, informe seu nome, seu WhatsApp e escolha seus ${qtd} números.
         Sua aposta fica com o status ${badge("pendente")}.</li>
         <li><b>Aguarde a aprovação.</b> Um organizador confere a aposta. Quando aprovada, o status muda para
-        ${badge("aguardando_pagamento")}. Se não for aprovada, fica como ${badge("negado")}.</li>
+        ${badge("aguardando_pagamento")} e você recebe um aviso no WhatsApp. Se não for aprovada, fica como ${badge("negado")}.</li>
         <li><b>Pague com o PIX.</b> Depois de aprovada, a página <a href="#/minha-aposta">Minhas Apostas</a> mostra o QR Code e o código
         copia e cola para pagar ${valor}. Guarde o link dessa página para voltar depois.</li>
-        <li><b>Confirmação.</b> Quando o organizador confirmar o pagamento, sua aposta fica ${badge("completo")}
+        <li><b>Confirmação.</b> Quando o organizador confirmar o pagamento, você recebe outro aviso no WhatsApp e sua aposta fica ${badge("completo")}
         e os seus números entram no conjunto de números do bolão.</li>
       </ol>
     </div>
@@ -325,8 +330,8 @@ async function registrar() {
   formAposta(bolao, {
     intro: `Depois que um admin aprovar, você verá o QR Code do PIX para pagar.`,
     botao: "Confirmar aposta",
-    enviar: async (nome, numeros) => {
-      const r = await api("POST", apiB("/apostadores"), { nome, numeros });
+    enviar: async (nome, numeros, telefone) => {
+      const r = await api("POST", apiB("/apostadores"), { nome, telefone, numeros });
       minhas.add(r.token, nome);
       location.hash = `#/minha-aposta/${r.token}`;
     },
@@ -334,7 +339,7 @@ async function registrar() {
 }
 
 // Formulário de nome e números, usado para apostar e para editar uma aposta.
-function formAposta(b, { nome = "", numeros = [], intro, botao, enviar, voltar = "" }) {
+function formAposta(b, { nome = "", telefone = "", numeros = [], intro, botao, enviar, voltar = "" }) {
   const qtd = b.numerosPorPessoa;
   const txtQtd = qtd === 1 ? "1 número" : `${qtd} números diferentes`;
   let escolhidos = numeros.filter((n) => n >= 1 && n <= 60).slice(0, qtd);
@@ -345,6 +350,9 @@ function formAposta(b, { nome = "", numeros = [], intro, botao, enviar, voltar =
       <form id="form">
         <label for="nome">Seu nome completo</label>
         <input id="nome" type="text" maxlength="80" autocomplete="name" placeholder="Nome e sobrenome" required value="${esc(nome)}">
+        <label for="telefone">Seu WhatsApp (com DDD)</label>
+        <input id="telefone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(11) 91234-5678" required value="${esc(fmtTel(telefone))}">
+        <p class="mini">Os organizadores usam para avisar quando sua aposta for aprovada e quando o pagamento for confirmado. Só eles veem esse número.</p>
         <label>${qtd === 1 ? "Seu número da sorte" : "Seus números da sorte"} <span class="mini" id="contador"></span></label>
         <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 ${qtd === 1 ? "Número aleatório" : "Números aleatórios"}</button></div>
         <div class="grade" id="grade"></div>
@@ -388,9 +396,12 @@ function formAposta(b, { nome = "", numeros = [], intro, botao, enviar, voltar =
     const nomeDigitado = document.getElementById("nome").value.trim();
     const msg = document.getElementById("msg");
     if (nomeDigitado.split(/\s+/).filter(Boolean).length < 2) { msg.innerHTML = `<p class="erro">Informe seu nome completo (nome e sobrenome).</p>`; return; }
+    const tel = document.getElementById("telefone").value.trim();
+    const digitos = tel.replace(/\D/g, "");
+    if (digitos.length < 10) { msg.innerHTML = `<p class="erro">Informe seu WhatsApp com DDD, por exemplo (11) 91234-5678.</p>`; return; }
     if (escolhidos.length !== qtd) { msg.innerHTML = `<p class="erro">Escolha ${txtQtd}.</p>`; return; }
     try {
-      await enviar(nomeDigitado, [...escolhidos].sort((x, y) => x - y));
+      await enviar(nomeDigitado, [...escolhidos].sort((x, y) => x - y), tel);
     } catch (err) {
       msg.innerHTML = `<p class="erro">${esc(err.message)}</p>`;
     }
@@ -415,14 +426,14 @@ async function minhaAposta(token, sub) {
       return;
     }
     return formAposta(b, {
-      nome: p.nome, numeros: p.numeros || [],
+      nome: p.nome, telefone: p.telefone || "", numeros: p.numeros || [],
       intro: p.status === "completo" || p.status === "aguardando"
         ? `Seu status continua <b>${STATUS[p.status]}</b> depois de salvar; não precisa pagar de novo.`
         : `Você pode editar até as apostas deste bolão encerrarem.`,
       botao: "Salvar alterações",
       voltar: `<a class="btn sec botao-sec" href="${urlAposta}">Cancelar</a>`,
-      enviar: async (nome, numeros) => {
-        await api("PUT", `/api/minha-aposta/${encodeURIComponent(token)}`, { nome, numeros });
+      enviar: async (nome, numeros, telefone) => {
+        await api("PUT", `/api/minha-aposta/${encodeURIComponent(token)}`, { nome, telefone, numeros });
         minhas.add(token, nome);
         location.hash = urlAposta;
       },
@@ -448,6 +459,7 @@ async function minhaAposta(token, sub) {
     <div class="cartao">
       <p><b>${esc(p.nome)}</b> · ${(p.numeros || []).length === 1 ? "número" : "números"} ${bolasDe(p.numeros)}</p>
       <p>Status: ${badge(p.status)}</p>
+      <p class="mini">WhatsApp: ${p.telefone ? esc(fmtTel(p.telefone)) : `não informado${editavel ? ` · <a href="${urlAposta}/editar">adicionar</a>` : ""}`}</p>
       <p class="mini">Bolão: <a href="#/b/${encodeURIComponent(b.id)}">${esc(b.nome)}</a></p>
       ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${b.numerosPorPessoa} números diferentes.${editavel ? ` <a href="${urlAposta}/editar">Edite sua aposta</a>.` : ""}</div>` : ""}
       ${corpo}
@@ -540,7 +552,7 @@ async function apostadores() {
   const linhas = lista.map((p, i) => `
     <tr>
       <td class="pos">${i + 1}</td>
-      <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}</td>
+      <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}${p.telefone ? `<br>📱 ${esc(fmtTel(p.telefone))}` : ""}</div>` : ""}</td>
       <td><div class="bolas" style="margin:0;flex-wrap:nowrap">${bolasDe(p.numeros)}</div></td>
       <td>${badge(p.status)}${p.invalido ? `<div><span class="status st-negado" title="Precisa de ${bolao.numerosPorPessoa} números">Inválida</span></div>` : ""}</td>
       ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
@@ -572,6 +584,8 @@ function acoesAdmin(p) {
   let rapidos = "";
   if (p.status === "pendente") rapidos = btn("aguardando_pagamento", "Aprovar") + " " + btn("negado", "Negar", "perigo");
   if (p.status === "aguardando_pagamento") rapidos = btn("completo", "Pago");
+  const zap = linkWhatsApp(p);
+  if (zap) rapidos += ` <a class="btn pequeno zap" href="${esc(zap)}" target="_blank" rel="noopener" title="Abre o WhatsApp com a mensagem pronta. É só apertar enviar.">📲 Avisar</a>`;
   const opcoes = Object.entries(STATUS).map(([v, t]) => `<option value="${v}" ${v === p.status ? "selected" : ""}>${t}</option>`).join("");
   return `<div class="acoes-admin"><div class="rapidos">${rapidos}</div>` +
     `<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select>` +
@@ -587,6 +601,23 @@ async function excluir(id, nome) {
   } catch (e) {
     document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`;
   }
+}
+
+// Link do WhatsApp com uma mensagem pronta para avisar a pessoa (só para aprovados e pagos).
+function linkWhatsApp(p) {
+  if (!p.telefone || !p.token) return "";
+  const primeiro = p.nome.split(" ")[0];
+  const link = linkDaAposta(p.token);
+  let txt;
+  if (p.status === "aguardando_pagamento") {
+    txt = `Olá, ${primeiro}! Sua aposta no ${bolao.nome} foi aprovada ✅\n\n` +
+      `Agora é só pagar ${reais(bolao.contribuicaoCentavos)} pelo PIX, usando o QR Code ou o código copia e cola desta página:\n${link}`;
+  } else if (p.status === "completo") {
+    const nums = (p.numeros || []).map((n) => String(n).padStart(2, "0")).join(", ");
+    txt = `Olá, ${primeiro}! Recebemos seu pagamento de ${reais(bolao.contribuicaoCentavos)} ✅\n\n` +
+      `Sua aposta no ${bolao.nome} está confirmada${nums ? ` com os números ${nums}` : ""}. Boa sorte! 🍀\n\nAcompanhe aqui:\n${link}`;
+  } else return "";
+  return `https://wa.me/${p.telefone}?text=${encodeURIComponent(txt)}`;
 }
 
 async function mudarStatus(id, status) {
