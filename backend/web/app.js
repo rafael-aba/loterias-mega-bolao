@@ -584,23 +584,26 @@ let mostrarNegados = false;
 async function apostadores() {
   const lista = await api("GET", apiB(`/apostadores${mostrarNegados ? "?negados=1" : ""}`));
   const adm = !!estado.admin;
-  const linhas = lista.map((p, i) => `
-    <tr>
-      <td class="pos">${i + 1}</td>
-      <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}${p.telefone ? `<br>📱 ${esc(fmtTel(p.telefone))}` : ""}</div>` : ""}</td>
-      <td><div class="bolas" style="margin:0;flex-wrap:nowrap">${bolasDe(p.numeros)}</div></td>
-      <td>${badge(p.status)}${p.invalido ? `<div><span class="status st-negado" title="Precisa de ${bolao.numerosPorPessoa} números">Inválida</span></div>` : ""}</td>
-      ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
-    </tr>`).join("");
+  // Lista compacta que cabe na tela do celular. Admins veem também telefone, referência e as ações embaixo.
+  const itens = lista.map((p, i) => `
+    <div class="item-admin">
+      <div class="item-topo">
+        <span class="pos">${i + 1}</span>
+        <span class="item-nome">${esc(p.nome)}</span>
+        <span class="item-status">${badge(p.status)}${p.invalido ? ` <span class="status st-negado" title="Precisa de ${bolao.numerosPorPessoa} números">Inválida</span>` : ""}</span>
+      </div>
+      <div class="item-meio">
+        <div class="bolas">${bolasDe(p.numeros)}</div>
+        ${adm ? `<div class="mini">${p.telefone ? `📱 ${esc(fmtTel(p.telefone))} · ` : ""}${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}
+      </div>
+      ${adm ? acoesAdmin(p) : ""}
+    </div>`).join("");
   conteudo.innerHTML = `
     
     ${bolao.fase === "encerrado" ? `<div class="aviso">Apostas encerradas.</div>` : ""}
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
-      ${lista.length ? `<div class="tabela"><table class="${adm ? "tabela-admin" : ""}">
-        <colgroup><col class="c-pos"><col class="c-nome"><col class="c-numeros"><col class="c-status">${adm ? `<col class="c-acoes">` : ""}</colgroup>
-        <thead><tr><th>#</th><th>Nome</th><th>Números</th><th>Status</th>${adm ? "<th>Ações</th>" : ""}</tr></thead>
-        <tbody>${linhas}</tbody></table></div>` : `<p>Nenhum apostador ainda.</p>`}
+      ${lista.length ? `<div class="lista-admin">${itens}</div>` : `<p>Nenhum apostador ainda.</p>`}
       <div id="msg"></div>
     </div>`;
   document.getElementById("negados").onchange = (e) => { mostrarNegados = e.target.checked; apostadores(); };

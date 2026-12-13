@@ -189,3 +189,21 @@ a.st-borda-aguardando_pagamento { border-left-color: var(--st-aguardando); }
 a.st-borda-completo { border-left-color: var(--st-completo); }
 a.st-borda-negado { border-left-color: var(--st-negado); }
 button.perigo-sec { color: var(--st-negado); border-color: var(--st-negado); }
+
+/* Apostadores (admin): lista compacta com as ações embaixo, sem rolar para o lado */
+.lista-admin { display: flex; flex-direction: column; }
+.item-admin { padding: 12px 0; border-top: 1px solid var(--divisor); }
+.item-admin:first-child { border-top: 0; padding-top: 4px; }
+.item-topo { display: flex; align-items: center; gap: 8px; }
+.item-topo .pos { color: var(--cinza); font-weight: 600; min-width: 22px; font-variant-numeric: tabular-nums; }
+.item-nome { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.item-status { flex: none; text-align: right; }
+.item-meio { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 8px 30px; }
+.item-meio .bolas { margin: 0; flex-wrap: nowrap; }
+.item-admin .acoes-admin { margin-left: 30px; flex-wrap: wrap; gap: 6px; }
+.item-admin .acoes-admin .rapidos { width: auto; flex: none; }
+.item-admin .acoes-admin .rapidos:empty { display: none; }
+.item-admin .acoes-admin select.sel-status { width: auto; flex: 1 1 160px; max-width: 220px; }
+@media (max-width: 520px) {
+  .item-meio, .item-admin .acoes-admin { margin-left: 0; }
+}
