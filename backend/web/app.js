@@ -9,6 +9,7 @@ const STATUS = {
 
 let estado = { admin: "" };
 let bolao = null; // bolão que está sendo visto
+let menuBolao = null; // último bolão visto, mostrado no menu das páginas gerais
 const urlB = (sub = "") => `#/b/${encodeURIComponent(bolao.id)}${sub}`;
 const apiB = (sub = "") => `/api/boloes/${encodeURIComponent(bolao.id)}${sub}`;
 const FASES = { aberto: "Aberto", em_breve: "Em breve", encerrado: "Encerrado" };
@@ -76,13 +77,17 @@ menu.addEventListener("click", (e) => { if (e.target.tagName === "A") abrirMenu(
 
 function atualizarMenu(rota) {
   let html = `<a href="#/" data-rota="inicio">Bolões</a>`;
-  if (bolao) {
-    html += `<hr><div class="menu-titulo">${esc(bolao.nome)}</div>
-      <a href="${urlB()}" data-rota="instrucoes">Instruções</a>
-      <a href="${urlB("/apostar")}" data-rota="apostar">Apostar</a>
-      <a href="${urlB("/apostadores")}" data-rota="apostadores">Apostadores</a>
-      <a href="${urlB("/resumo")}" data-rota="resumo">Resumo do Bolão</a>
-      ${estado.admin ? `<a href="${urlB("/editar")}" data-rota="editar">Editar bolão</a>` : ""}`;
+  // Nas páginas gerais (Bolões, Minhas Apostas…) o menu continua mostrando o último bolão visto.
+  const mb = bolao || menuBolao;
+  if (mb) {
+    const u = (sub = "") => `#/b/${encodeURIComponent(mb.id)}${sub}`;
+    const r = (nome) => (bolao ? nome : "");
+    html += `<hr><div class="menu-titulo">${esc(mb.nome)}</div>
+      <a href="${u()}" data-rota="${r("instrucoes")}">Instruções</a>
+      <a href="${u("/apostar")}" data-rota="${r("apostar")}">Apostar</a>
+      <a href="${u("/apostadores")}" data-rota="${r("apostadores")}">Apostadores</a>
+      <a href="${u("/resumo")}" data-rota="${r("resumo")}">Resumo do Bolão</a>
+      ${estado.admin ? `<a href="${u("/editar")}" data-rota="${r("editar")}">Editar bolão</a>` : ""}`;
   }
   html += `<hr><a href="#/minha-aposta" data-rota="minha-aposta">Minhas Apostas</a>`;
   if (estado.admin) html += `<a href="#/novo" data-rota="novo">Novo bolão</a>`;
@@ -133,6 +138,7 @@ async function rotear() {
     if (partes[0] === "b" && partes[1]) {
       bolao = await api("GET", `/api/boloes/${encodeURIComponent(partes[1])}`);
       localStorage.setItem("bolaoAtual", bolao.id);
+      menuBolao = bolao;
       const paginas = { instrucoes, apostar: registrar, apostadores, resumo: aposta, editar: editarBolao };
       rota = paginas[partes[2]] ? partes[2] : "instrucoes";
       pagina = paginas[rota];
@@ -148,6 +154,10 @@ async function rotear() {
       pagina = paginas[rota];
       param = partes[1];
       bolao = null;
+      const ultimo = localStorage.getItem("bolaoAtual");
+      if (ultimo && (!menuBolao || menuBolao.id !== ultimo)) {
+        try { menuBolao = await api("GET", `/api/boloes/${encodeURIComponent(ultimo)}`); } catch (_) { menuBolao = null; }
+      }
     }
     atualizarMenu(rota);
     titulo(rota === "admin" ? (estado.admin ? "Sair" : "Entrar (admin)") : NOMES[rota], bolao ? bolao.nome : "Bolões da família");
