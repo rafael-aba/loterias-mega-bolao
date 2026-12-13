@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 )
@@ -176,5 +177,43 @@ func TestMigrateLegacy(t *testing.T) {
 	}
 	if created, _ := st.Migrate(context.Background(), def); created {
 		t.Error("second migrate should do nothing")
+	}
+}
+
+func TestEditMyBet(t *testing.T) {
+	st := newMemStore()
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	end := now.Add(time.Hour)
+	st.SaveBolao(context.Background(), testBolao("b", now.Add(-time.Hour), &end))
+	s, ts, admin := newTestServer(t, st)
+	s.now = func() time.Time { return now }
+	anon := ts.Client()
+	var r struct{ ID, Token string }
+	call(t, anon, "POST", ts.URL+"/api/boloes/b/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}, &r)
+	call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+r.ID, map[string]string{"status": "completo"}, nil)
+	url := ts.URL + "/api/minha-aposta/" + r.Token
+
+	if code := call(t, anon, "PUT", url, map[string]any{"nome": "Ana Souza", "numeros": []int{3, 3}}, nil); code != 400 {
+		t.Errorf("repeated numbers = %d, want 400", code)
+	}
+	if code := call(t, anon, "PUT", ts.URL+"/api/minha-aposta/nao-existe", map[string]any{"nome": "Ana Souza", "numeros": []int{3, 4}}, nil); code != 404 {
+		t.Errorf("unknown token = %d, want 404", code)
+	}
+	if code := call(t, anon, "PUT", url, map[string]any{"nome": "  Ana  Maria Souza ", "numeros": []int{40, 7}}, nil); code != 200 {
+		t.Fatalf("edit = %d", code)
+	}
+	p, _ := st.PlayerByToken(context.Background(), r.Token)
+	if p.Name != "Ana Maria Souza" || !slices.Equal(p.Numbers, []int{7, 40}) || p.Status != StatusCompleto {
+		t.Errorf("after edit = %+v", p)
+	}
+
+	// Once the bolão ends, the bet can no longer be edited.
+	now = end.Add(time.Second)
+	if code := call(t, anon, "PUT", url, map[string]any{"nome": "Ana Souza", "numeros": []int{1, 2}}, nil); code != 409 {
+		t.Errorf("after end = %d, want 409", code)
+	}
+	p, _ = st.PlayerByToken(context.Background(), r.Token)
+	if !slices.Equal(p.Numbers, []int{7, 40}) {
+		t.Errorf("numbers changed after end: %v", p.Numbers)
 	}
 }

@@ -49,6 +49,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/boloes/{bolao}/apostadores", s.register)
 	mux.HandleFunc("GET /api/boloes/{bolao}/resumo", s.getPlan)
 	mux.HandleFunc("GET /api/minha-aposta/{token}", s.myBet)
+	mux.HandleFunc("PUT /api/minha-aposta/{token}", s.editMyBet)
 	mux.HandleFunc("GET /api/minha-aposta/{token}/qrcode.png", s.myQR)
 
 	mux.HandleFunc("POST /api/admin/login", s.login)
@@ -358,6 +359,33 @@ func (s *server) reopen(w http.ResponseWriter, r *http.Request) {
 
 // ---------- apostadores ----------
 
+// checkBet normalizes and validates a bet's name and numbers for bolão b.
+// It returns an error message for the user, or "" when the bet is valid.
+func checkBet(b Bolao, nome string, numeros []int) (string, []int, string) {
+	nome = strings.Join(strings.Fields(nome), " ")
+	if n := utf8.RuneCountInString(nome); n < 2 || n > 80 {
+		return "", nil, "informe um nome entre 2 e 80 letras"
+	}
+	if len(strings.Fields(nome)) < 2 {
+		return "", nil, "informe seu nome completo (nome e sobrenome)"
+	}
+	want := b.NumbersPerPerson
+	bad := len(numeros) != want
+	seen := map[int]bool{}
+	for _, n := range numeros {
+		if n < 1 || n > 60 || seen[n] {
+			bad = true
+		}
+		seen[n] = true
+	}
+	if bad {
+		return "", nil, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want)
+	}
+	numeros = slices.Clone(numeros)
+	slices.Sort(numeros)
+	return nome, numeros, ""
+}
+
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Nome    string `json:"nome"`
@@ -371,29 +399,12 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	in.Nome = strings.Join(strings.Fields(in.Nome), " ")
-	if n := utf8.RuneCountInString(in.Nome); n < 2 || n > 80 {
-		writeErr(w, http.StatusBadRequest, "informe um nome entre 2 e 80 letras")
+	nome, nums, msg := checkBet(b, in.Nome, in.Numeros)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if len(strings.Fields(in.Nome)) < 2 {
-		writeErr(w, http.StatusBadRequest, "informe seu nome completo (nome e sobrenome)")
-		return
-	}
-	want := b.NumbersPerPerson
-	bad := len(in.Numeros) != want
-	seen := map[int]bool{}
-	for _, n := range in.Numeros {
-		if n < 1 || n > 60 || seen[n] {
-			bad = true
-		}
-		seen[n] = true
-	}
-	if bad {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want))
-		return
-	}
-	slices.Sort(in.Numeros)
+	in.Nome, in.Numeros = nome, nums
 
 	switch b.Phase(s.now()) {
 	case "em_breve":
@@ -522,6 +533,56 @@ func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// editMyBet lets the owner of a bet (whoever has its private code) change
+// the name and numbers while the bolão is still open. The status is kept.
+func (s *server) editMyBet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Nome    string `json:"nome"`
+		Numeros []int  `json:"numeros"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	p, b, err := s.playerAndBolao(r)
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "aposta não encontrada")
+		return
+	} else if err != nil {
+		internal(w, err)
+		return
+	}
+	if b.Phase(s.now()) != "aberto" {
+		writeErr(w, http.StatusConflict, "as apostas deste bolão já foram encerradas; não dá mais para editar")
+		return
+	}
+	nome, nums, msg := checkBet(b, in.Nome, in.Numeros)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.store.GetBolao(r.Context(), b.ID)
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	if cur.Closed {
+		writeErr(w, http.StatusConflict, "as apostas deste bolão já foram encerradas; não dá mais para editar")
+		return
+	}
+	p, err = s.store.UpdateBet(r.Context(), p.ID, nome, nums)
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "aposta não encontrada")
+		return
+	} else if err != nil {
+		internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"apostador": viewPlayer(cur, p, p.TxID)})
 }
 
 func (s *server) myQR(w http.ResponseWriter, r *http.Request) {

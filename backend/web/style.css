@@ -76,7 +76,7 @@ button.btn:disabled { opacity: .5; cursor: not-allowed; }
 button.sec { background: var(--cartao); color: var(--verde-escuro); border: 1px solid var(--verde); }
 button.perigo { background: var(--vermelho); }
 button.pequeno { padding: 6px 10px; font-size: .85rem; }
-.acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; align-items: center; }
 .erro { color: var(--vermelho); margin-top: 10px; }
 .ok { color: var(--verde-escuro); margin-top: 10px; }
 .aviso { background: var(--aviso); border: 1px solid var(--aviso-borda); padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }

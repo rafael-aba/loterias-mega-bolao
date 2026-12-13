@@ -92,6 +92,7 @@ type Store interface {
 	ListPlayers(ctx context.Context, bolaoID string) ([]Player, error)
 	PlayerByToken(ctx context.Context, token string) (Player, error)
 	SetStatus(ctx context.Context, id string, s Status) (Player, error)
+	UpdateBet(ctx context.Context, id, name string, numbers []int) (Player, error)
 	DeletePlayer(ctx context.Context, id string) (Player, error)
 
 	// Draw closes the bolão and denies everyone still pendente or aguardando.

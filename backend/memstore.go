@@ -89,6 +89,20 @@ func (m *memStore) SetStatus(_ context.Context, id string, s Status) (Player, er
 	return Player{}, ErrNotFound
 }
 
+func (m *memStore) UpdateBet(_ context.Context, id, name string, numbers []int) (Player, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.players {
+		if m.players[i].ID == id {
+			m.players[i].Name = name
+			m.players[i].Numbers = slices.Clone(numbers)
+			m.players[i].UpdatedAt = time.Now()
+			return m.players[i], nil
+		}
+	}
+	return Player{}, ErrNotFound
+}
+
 func (m *memStore) DeletePlayer(_ context.Context, id string) (Player, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

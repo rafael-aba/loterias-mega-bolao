@@ -194,7 +194,7 @@ async function rotear() {
     }
     atualizarMenu(rota);
     titulo(rota === "admin" ? (estado.admin ? "Sair" : "Entrar (admin)") : NOMES[rota], bolao ? bolao.nome : "Bolões da família");
-    await pagina(param);
+    await pagina(param, partes[2]);
   } catch (e) {
     atualizarMenu(rota);
     conteudo.innerHTML = `<div class="cartao erro">${esc(e.message)}</div>`;
@@ -302,35 +302,48 @@ async function registrar() {
     conteudo.innerHTML = `<div class="aviso">As apostas deste bolão começam em ${dataLonga(bolao.inicio)}.</div>`;
     return;
   }
-  const qtd = bolao.numerosPorPessoa;
+  formAposta(bolao, {
+    intro: `Depois que um admin aprovar, você verá o QR Code do PIX para pagar.`,
+    botao: "Confirmar aposta",
+    enviar: async (nome, numeros) => {
+      const r = await api("POST", apiB("/apostadores"), { nome, numeros });
+      minhas.add(r.token, nome);
+      location.hash = `#/minha-aposta/${r.token}`;
+    },
+  });
+}
+
+// Formulário de nome e números, usado para apostar e para editar uma aposta.
+function formAposta(b, { nome = "", numeros = [], intro, botao, enviar, voltar = "" }) {
+  const qtd = b.numerosPorPessoa;
   const txtQtd = qtd === 1 ? "1 número" : `${qtd} números diferentes`;
-  let escolhidos = [];
+  let escolhidos = numeros.filter((n) => n >= 1 && n <= 60).slice(0, qtd);
   conteudo.innerHTML = `
     <div class="cartao">
-      <p>Cada participante escolhe <b>${txtQtd}</b> e contribui com <b>${reais(bolao.contribuicaoCentavos)}</b>.
-      Depois que um admin aprovar, você verá o QR Code do PIX para pagar.</p>
+      <p>Cada participante escolhe <b>${txtQtd}</b> e contribui com <b>${reais(b.contribuicaoCentavos)}</b>.
+      ${intro}</p>
       <form id="form">
         <label for="nome">Seu nome completo</label>
-        <input id="nome" type="text" maxlength="80" autocomplete="name" placeholder="Nome e sobrenome" required>
+        <input id="nome" type="text" maxlength="80" autocomplete="name" placeholder="Nome e sobrenome" required value="${esc(nome)}">
         <label>${qtd === 1 ? "Seu número da sorte" : "Seus números da sorte"} <span class="mini" id="contador"></span></label>
         <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 ${qtd === 1 ? "Número aleatório" : "Números aleatórios"}</button></div>
         <div class="grade" id="grade"></div>
-        <div class="acoes"><button class="btn" id="enviar" disabled>Confirmar aposta</button></div>
+        <div class="acoes"><button class="btn" id="enviar" disabled>${botao}</button>${voltar}</div>
         <div id="msg"></div>
       </form>
     </div>`;
   const grade = document.getElementById("grade");
   const atualizar = () => {
-    [...grade.children].forEach((b, i) => b.classList.toggle("sel", escolhidos.includes(i + 1)));
+    [...grade.children].forEach((el, i) => el.classList.toggle("sel", escolhidos.includes(i + 1)));
     document.getElementById("contador").textContent = `(${escolhidos.length} de ${qtd})`;
     document.getElementById("enviar").disabled = escolhidos.length !== qtd;
   };
   for (let n = 1; n <= 60; n++) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "num";
-    b.textContent = String(n).padStart(2, "0");
-    b.onclick = () => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "num";
+    el.textContent = String(n).padStart(2, "0");
+    el.onclick = () => {
       if (escolhidos.includes(n)) escolhidos = escolhidos.filter((x) => x !== n);
       else {
         escolhidos.push(n);
@@ -338,7 +351,7 @@ async function registrar() {
       }
       atualizar();
     };
-    grade.appendChild(b);
+    grade.appendChild(el);
   }
   atualizar();
   document.getElementById("aleatorio").onclick = () => {
@@ -352,14 +365,12 @@ async function registrar() {
   };
   document.getElementById("form").onsubmit = async (e) => {
     e.preventDefault();
-    const nome = document.getElementById("nome").value.trim();
+    const nomeDigitado = document.getElementById("nome").value.trim();
     const msg = document.getElementById("msg");
-    if (nome.split(/\s+/).filter(Boolean).length < 2) { msg.innerHTML = `<p class="erro">Informe seu nome completo (nome e sobrenome).</p>`; return; }
+    if (nomeDigitado.split(/\s+/).filter(Boolean).length < 2) { msg.innerHTML = `<p class="erro">Informe seu nome completo (nome e sobrenome).</p>`; return; }
     if (escolhidos.length !== qtd) { msg.innerHTML = `<p class="erro">Escolha ${txtQtd}.</p>`; return; }
     try {
-      const r = await api("POST", apiB("/apostadores"), { nome, numeros: [...escolhidos].sort((a, b) => a - b) });
-      minhas.add(r.token, nome);
-      location.hash = `#/minha-aposta/${r.token}`;
+      await enviar(nomeDigitado, [...escolhidos].sort((x, y) => x - y));
     } catch (err) {
       msg.innerHTML = `<p class="erro">${esc(err.message)}</p>`;
     }
@@ -369,13 +380,34 @@ async function registrar() {
 // ---------- Minhas Apostas ----------
 const linkDaAposta = (token) => `${location.origin}/#/minha-aposta/${token}`;
 
-async function minhaAposta(token) {
+async function minhaAposta(token, sub) {
   if (!token) return listaMinhas();
   const d = await api("GET", `/api/minha-aposta/${encodeURIComponent(token)}`);
   const p = d.apostador;
   const b = d.bolao;
   minhas.add(token, p.nome);
-  titulo("Minhas Apostas", b.nome);
+  titulo(sub === "editar" ? "Editar aposta" : "Minhas Apostas", b.nome);
+  const urlAposta = `#/minha-aposta/${encodeURIComponent(token)}`;
+  const editavel = b.fase === "aberto";
+  if (sub === "editar") {
+    if (!editavel) {
+      conteudo.innerHTML = `<div class="aviso">As apostas deste bolão já foram encerradas, então não dá mais para editar. <a href="${urlAposta}">Voltar para a aposta</a>.</div>`;
+      return;
+    }
+    return formAposta(b, {
+      nome: p.nome, numeros: p.numeros || [],
+      intro: p.status === "completo" || p.status === "aguardando"
+        ? `Seu status continua <b>${STATUS[p.status]}</b> depois de salvar; não precisa pagar de novo.`
+        : `Você pode editar até as apostas deste bolão encerrarem.`,
+      botao: "Salvar alterações",
+      voltar: `<a class="btn sec botao-sec" href="${urlAposta}">Cancelar</a>`,
+      enviar: async (nome, numeros) => {
+        await api("PUT", `/api/minha-aposta/${encodeURIComponent(token)}`, { nome, numeros });
+        minhas.add(token, nome);
+        location.hash = urlAposta;
+      },
+    });
+  }
   const link = linkDaAposta(token);
   let corpo = "";
   if (p.status === "pendente") corpo = `<p>Seu registro está aguardando aprovação de um admin. Volte a esta página mais tarde.</p>`;
@@ -397,8 +429,10 @@ async function minhaAposta(token) {
       <p><b>${esc(p.nome)}</b> · ${(p.numeros || []).length === 1 ? "número" : "números"} ${bolasDe(p.numeros)}</p>
       <p>Status: ${badge(p.status)}</p>
       <p class="mini">Bolão: <a href="#/b/${encodeURIComponent(b.id)}">${esc(b.nome)}</a></p>
-      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${b.numerosPorPessoa} números diferentes. <a href="#/b/${encodeURIComponent(b.id)}/apostar">Aposte de novo</a>.</div>` : ""}
+      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${b.numerosPorPessoa} números diferentes.${editavel ? ` <a href="${urlAposta}/editar">Edite sua aposta</a>.` : ""}</div>` : ""}
       ${corpo}
+      ${editavel ? `<div class="acoes"><a class="btn sec pequeno botao-sec" href="${urlAposta}/editar">✏️ Editar aposta</a></div>
+        <p class="mini">Você pode mudar seu nome e seus números até as apostas encerrarem${b.fim ? ` (${dataLonga(b.fim)})` : ""}.</p>` : ""}
     </div>
     <div class="cartao">
       <b>Link da sua aposta</b>
