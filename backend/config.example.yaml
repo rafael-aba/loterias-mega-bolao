@@ -1,6 +1,15 @@
 # Copie para /config/config.yaml dentro do container (monte como volume).
 listen: ":8085"
 
+# Cabeçalho com o IP real do visitante (Cloudflare). Deixe vazio se não usar proxy.
+client_ip_header: "CF-Connecting-IP"
+
+# Limites por IP contra spam e tentativas de senha.
+limits:
+  registrations_per_hour: 10  # uma família na mesma rede divide o mesmo IP
+  login_failures: 5           # erros de senha antes de bloquear
+  login_block_minutes: 15
+
 # Segredo para assinar o login dos admins. Use uma frase longa e aleatória
 # (também pode vir da variável de ambiente SESSION_SECRET).
 session_secret: "troque-por-uma-frase-longa-e-aleatoria"

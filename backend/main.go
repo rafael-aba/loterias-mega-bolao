@@ -55,7 +55,7 @@ func main() {
 		}
 	}
 
-	s := &server{cfg: cfg, store: store, auth: newAuth(secret, cfg.Admins, os.Getenv("COOKIE_SECURE") == "1")}
+	s := newServer(cfg, store, newAuth(secret, cfg.Admins, os.Getenv("COOKIE_SECURE") == "1"))
 	mux := http.NewServeMux()
 	s.routes(mux)
 	site, _ := fs.Sub(webFS, "web")

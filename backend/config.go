@@ -11,7 +11,18 @@ import (
 
 // Config is loaded from a YAML file (CONFIG_PATH, default /config/config.yaml).
 type Config struct {
-	Listen        string `yaml:"listen"`
+	Listen string `yaml:"listen"`
+	// ClientIPHeader holds the real client IP when behind a proxy
+	// (CF-Connecting-IP for Cloudflare). Empty uses the connection address.
+	ClientIPHeader string `yaml:"client_ip_header"`
+
+	Limits struct {
+		// RegistrationsPerHour per IP. A family on the same Wi-Fi shares one IP.
+		RegistrationsPerHour int `yaml:"registrations_per_hour"`
+		// LoginFailures per IP before login is blocked for LoginBlockMinutes.
+		LoginFailures     int `yaml:"login_failures"`
+		LoginBlockMinutes int `yaml:"login_block_minutes"`
+	} `yaml:"limits"`
 	SessionSecret string `yaml:"session_secret"`
 
 	Mongo struct {
@@ -51,6 +62,10 @@ type Admin struct {
 func defaultConfig() Config {
 	var c Config
 	c.Listen = ":8085"
+	c.ClientIPHeader = "CF-Connecting-IP"
+	c.Limits.RegistrationsPerHour = 10
+	c.Limits.LoginFailures = 5
+	c.Limits.LoginBlockMinutes = 15
 	c.Mongo.URI = "mongodb://localhost:27017"
 	c.Mongo.Database = "bolao"
 	c.Bolao.Title = "Bolão da Mega da Virada"
@@ -101,6 +116,9 @@ func (c Config) validate() error {
 	}
 	if c.Bolao.MaxNumbers < 6 || c.Bolao.MaxNumbers > 20 {
 		errs = append(errs, errors.New("bolao.max_numbers deve estar entre 6 e 20"))
+	}
+	if c.Limits.RegistrationsPerHour < 1 || c.Limits.LoginFailures < 1 || c.Limits.LoginBlockMinutes < 1 {
+		errs = append(errs, errors.New("limits.* devem ser positivos"))
 	}
 	if c.Bolao.NumbersPerPerson < 1 || c.Bolao.NumbersPerPerson > 6 {
 		errs = append(errs, errors.New("bolao.numbers_per_person deve estar entre 1 e 6"))

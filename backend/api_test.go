@@ -14,7 +14,7 @@ func testServer(t *testing.T) (*httptest.Server, *memStore) {
 	cfg.Admins = []Admin{{Username: "bats", Password: "segredo"}}
 	cfg.Pix.Key, cfg.Pix.Name, cfg.Pix.City = "24556947634", "Bolao", "Cidade"
 	st := newMemStore()
-	s := &server{cfg: cfg, store: st, auth: newAuth([]byte("0123456789abcdef0123"), cfg.Admins, false)}
+	s := newServer(cfg, st, newAuth([]byte("0123456789abcdef0123"), cfg.Admins, false))
 	mux := http.NewServeMux()
 	s.routes(mux)
 	ts := httptest.NewServer(mux)
@@ -24,12 +24,25 @@ func testServer(t *testing.T) (*httptest.Server, *memStore) {
 
 func call(t *testing.T, c *http.Client, method, url string, body any, out any) int {
 	t.Helper()
+	return callFull(t, c, method, url, nil, body, out)
+}
+
+func callH(t *testing.T, c *http.Client, method, url string, headers map[string]string, body any) int {
+	t.Helper()
+	return callFull(t, c, method, url, headers, body, nil)
+}
+
+func callFull(t *testing.T, c *http.Client, method, url string, headers map[string]string, body any, out any) int {
+	t.Helper()
 	var buf bytes.Buffer
 	if body != nil {
 		json.NewEncoder(&buf).Encode(body)
 	}
 	req, _ := http.NewRequest(method, url, &buf)
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	res, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)

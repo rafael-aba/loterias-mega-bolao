@@ -21,7 +21,20 @@ type server struct {
 	auth  *auth
 	// mu serialises writes that depend on the round state.
 	mu sync.Mutex
+
+	regLimit   *limiter
+	loginLimit *limiter
 }
+
+func newServer(cfg Config, store Store, a *auth) *server {
+	return &server{
+		cfg: cfg, store: store, auth: a,
+		regLimit:   newLimiter(cfg.Limits.RegistrationsPerHour, time.Hour),
+		loginLimit: newLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBlockMinutes)*time.Minute),
+	}
+}
+
+func (s *server) ip(r *http.Request) string { return clientIP(r, s.cfg.ClientIPHeader) }
 
 func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", health)
@@ -107,6 +120,12 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		seen[n] = true
 	}
 	slices.Sort(in.Numeros)
+
+	if !s.regLimit.Allow(s.ip(r)) {
+		log.Printf("limite de registros atingido para %s", s.ip(r))
+		writeErr(w, http.StatusTooManyRequests, "muitos registros deste endereço. Tente de novo mais tarde.")
+		return
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -255,11 +274,19 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "dados inválidos")
 		return
 	}
+	ip := s.ip(r)
+	if s.loginLimit.Blocked(ip) {
+		writeErr(w, http.StatusTooManyRequests, fmt.Sprintf("muitas tentativas. Tente de novo em %d minutos.", s.cfg.Limits.LoginBlockMinutes))
+		return
+	}
 	if !s.auth.check(in.Usuario, in.Senha) {
+		s.loginLimit.Allow(ip)
+		log.Printf("login falhou para %q de %s", in.Usuario, ip)
 		time.Sleep(500 * time.Millisecond)
 		writeErr(w, http.StatusUnauthorized, "usuário ou senha incorretos")
 		return
 	}
+	s.loginLimit.Reset(ip)
 	s.auth.issue(w, in.Usuario)
 	writeJSON(w, http.StatusOK, map[string]string{"admin": in.Usuario})
 }
