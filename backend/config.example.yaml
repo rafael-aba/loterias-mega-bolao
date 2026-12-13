@@ -27,6 +27,9 @@ admins:
   - username: "outro-admin"
     password: "troque-esta-senha"
 
+# pix e bolao: usados só na primeira vez, para criar o primeiro bolão no banco.
+# Depois disso, crie e edite os bolões pelo site (menu "Novo bolão" / "Editar bolão").
+# Pode apagar estas duas seções depois que o primeiro bolão existir.
 pix:
   key: "24556947634"      # CPF, só números
   name: "NOME DO TITULAR" # até 25 letras, sem acento

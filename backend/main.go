@@ -55,7 +55,29 @@ func main() {
 		}
 	}
 
+	if def, ok := cfg.legacyBolao(time.Now()); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		created, err := store.Migrate(ctx, def)
+		cancel()
+		if err != nil {
+			log.Fatalf("migrando o bolão antigo: %v", err)
+		}
+		if created {
+			log.Printf("bolão %q criado a partir da configuração antiga (pix/bolao); edite-o pelo site", def.ID)
+		}
+	}
+
 	s := newServer(cfg, store, newAuth(secret, cfg.Admins, os.Getenv("COOKIE_SECURE") == "1"))
+
+	// Close and draw bolões whose end date passed, even if nobody visits.
+	go func() {
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			s.closeDue(ctx)
+			cancel()
+			time.Sleep(20 * time.Second)
+		}
+	}()
 	mux := http.NewServeMux()
 	s.routes(mux)
 	site, _ := fs.Sub(webFS, "web")

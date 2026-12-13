@@ -7,19 +7,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func testServer(t *testing.T) (*httptest.Server, *memStore) {
 	cfg := defaultConfig()
 	cfg.Admins = []Admin{{Username: "bats", Password: "segredo"}}
-	cfg.Pix.Key, cfg.Pix.Name, cfg.Pix.City = "24556947634", "Bolao", "Cidade"
 	st := newMemStore()
+	st.SaveBolao(context.Background(), testBolao("teste", time.Now().Add(-time.Hour), nil))
 	s := newServer(cfg, st, newAuth([]byte("0123456789abcdef0123"), cfg.Admins, false))
 	mux := http.NewServeMux()
 	s.routes(mux)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 	return ts, st
+}
+
+func testBolao(id string, start time.Time, end *time.Time) Bolao {
+	return Bolao{
+		ID: id, Name: "Bolão " + id, NumbersPerPerson: 2, Contribution: 1200, BetPrice: 600, MaxNumbers: 20,
+		Pix: Pix{Key: "24556947634", Name: "Bolao", City: "Cidade"}, StartAt: start, EndAt: end,
+	}
 }
 
 func call(t *testing.T, c *http.Client, method, url string, body any, out any) int {
@@ -57,19 +65,19 @@ func callFull(t *testing.T, c *http.Client, method, url string, headers map[stri
 func TestOneNumberRegistrationDoesNotCount(t *testing.T) {
 	ts, st := testServer(t)
 	ctx := context.Background()
-	st.CreatePlayer(ctx, Player{ID: "old", Name: "Antigo", Numbers: []int{7}, Status: StatusCompleto, Token: "t1"})
-	st.CreatePlayer(ctx, Player{ID: "new", Name: "Novo", Numbers: []int{8, 9}, Status: StatusCompleto, Token: "t2"})
+	st.CreatePlayer(ctx, Player{ID: "old", BolaoID: "teste", Name: "Antigo", Numbers: []int{7}, Status: StatusCompleto, Token: "t1"})
+	st.CreatePlayer(ctx, Player{ID: "new", BolaoID: "teste", Name: "Novo", Numbers: []int{8, 9}, Status: StatusCompleto, Token: "t2"})
 	var plan struct {
 		Total     int64 `json:"totalCentavos"`
 		Completos int   `json:"completos"`
 		Count     []int `json:"contagem"`
 	}
-	call(t, ts.Client(), "GET", ts.URL+"/api/aposta", nil, &plan)
+	call(t, ts.Client(), "GET", ts.URL+"/api/boloes/teste/resumo", nil, &plan)
 	if plan.Total != 1200 || plan.Completos != 1 || plan.Count[6] != 0 || plan.Count[7] != 1 {
 		t.Errorf("plan = %+v", plan)
 	}
 	var list []map[string]any
-	call(t, ts.Client(), "GET", ts.URL+"/api/apostadores", nil, &list)
+	call(t, ts.Client(), "GET", ts.URL+"/api/boloes/teste/apostadores", nil, &list)
 	if list[0]["invalido"] != true || list[1]["invalido"] != nil {
 		t.Errorf("list = %v", list)
 	}
@@ -80,21 +88,21 @@ func TestFlow(t *testing.T) {
 	anon := ts.Client()
 
 	var reg struct{ ID, Token string }
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{10, 11}}, &reg); code != 201 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Ana Souza", "numeros": []int{10, 11}}, &reg); code != 201 {
 		t.Fatalf("register = %d", code)
 	}
 	var other struct{ ID, Token string }
-	call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Beto Lima", "numeros": []int{20, 21}}, &other)
+	call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Beto Lima", "numeros": []int{20, 21}}, &other)
 
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Ana", "numeros": []int{1, 2}}, nil); code != 400 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Ana", "numeros": []int{1, 2}}, nil); code != 400 {
 		t.Errorf("first name only = %d", code)
 	}
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "X Y", "numeros": []int{1, 61}}, nil); code != 400 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "X Y", "numeros": []int{1, 61}}, nil); code != 400 {
 		t.Errorf("invalid register = %d", code)
 	}
 
 	for _, bad := range [][]int{{5}, {5, 5}, {1, 2, 3}} {
-		if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Zé Silva", "numeros": bad}, nil); code != 400 {
+		if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Zé Silva", "numeros": bad}, nil); code != 400 {
 			t.Errorf("register %v = %d", bad, code)
 		}
 	}
@@ -140,21 +148,21 @@ func TestFlow(t *testing.T) {
 		Apostas []Bet `json:"apostas"`
 		Count   []int `json:"contagem"`
 	}
-	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
+	call(t, anon, "GET", ts.URL+"/api/boloes/teste/resumo", nil, &plan)
 	if plan.Total != 1200 || len(plan.Apostas) != 2 || plan.Count[9] != 1 || plan.Count[10] != 1 {
 		t.Fatalf("plan = %+v", plan)
 	}
 
 	// Draw: Beto (pendente) becomes negado and registrations close.
-	if code := call(t, admin, "POST", ts.URL+"/api/admin/sortear", nil, nil); code != 200 {
+	if code := call(t, admin, "POST", ts.URL+"/api/admin/boloes/teste/sortear", nil, nil); code != 200 {
 		t.Fatalf("draw = %d", code)
 	}
 	var list []map[string]any
-	call(t, anon, "GET", ts.URL+"/api/apostadores", nil, &list)
+	call(t, anon, "GET", ts.URL+"/api/boloes/teste/apostadores", nil, &list)
 	if len(list) != 1 {
 		t.Errorf("default list should hide negados, got %d", len(list))
 	}
-	call(t, anon, "GET", ts.URL+"/api/apostadores?negados=1", nil, &list)
+	call(t, anon, "GET", ts.URL+"/api/boloes/teste/apostadores?negados=1", nil, &list)
 	if len(list) != 2 || list[1]["status"] != "negado" {
 		t.Errorf("list with negados = %v", list)
 	}
@@ -165,17 +173,17 @@ func TestFlow(t *testing.T) {
 		t.Error("private token leaked to anonymous list")
 	}
 	var adminList []map[string]any
-	call(t, admin, "GET", ts.URL+"/api/apostadores", nil, &adminList)
+	call(t, admin, "GET", ts.URL+"/api/boloes/teste/apostadores", nil, &adminList)
 	if adminList[0]["token"] != reg.Token {
 		t.Errorf("admin should see the token, got %v", adminList[0]["token"])
 	}
-	if code := call(t, anon, "POST", ts.URL+"/api/apostadores", map[string]any{"nome": "Caio Reis", "numeros": []int{3, 4}}, nil); code != 409 {
+	if code := call(t, anon, "POST", ts.URL+"/api/boloes/teste/apostadores", map[string]any{"nome": "Caio Reis", "numeros": []int{3, 4}}, nil); code != 409 {
 		t.Errorf("register after draw = %d", code)
 	}
 
 	// Admin can still change status after the draw; the plan recalculates.
 	call(t, admin, "PATCH", ts.URL+"/api/admin/apostadores/"+other.ID, map[string]string{"status": "completo"}, nil)
-	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
+	call(t, anon, "GET", ts.URL+"/api/boloes/teste/resumo", nil, &plan)
 	if plan.Total != 2400 || plan.Count[19] != 1 {
 		t.Errorf("plan after change = %+v", plan)
 	}
@@ -190,7 +198,7 @@ func TestFlow(t *testing.T) {
 	if code := call(t, admin, "DELETE", ts.URL+"/api/admin/apostadores/"+other.ID, nil, nil); code != 404 {
 		t.Errorf("second delete = %d", code)
 	}
-	call(t, anon, "GET", ts.URL+"/api/aposta", nil, &plan)
+	call(t, anon, "GET", ts.URL+"/api/boloes/teste/resumo", nil, &plan)
 	if plan.Total != 1200 {
 		t.Errorf("plan after delete = %+v", plan)
 	}

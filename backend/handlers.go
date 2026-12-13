@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +21,8 @@ type server struct {
 	cfg   Config
 	store Store
 	auth  *auth
-	// mu serialises writes that depend on the round state.
+	now   func() time.Time
+	// mu serialises writes that depend on a bolão's state.
 	mu sync.Mutex
 
 	regLimit   *limiter
@@ -28,7 +31,7 @@ type server struct {
 
 func newServer(cfg Config, store Store, a *auth) *server {
 	return &server{
-		cfg: cfg, store: store, auth: a,
+		cfg: cfg, store: store, auth: a, now: time.Now,
 		regLimit:   newLimiter(cfg.Limits.RegistrationsPerHour, time.Hour),
 		loginLimit: newLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBlockMinutes)*time.Minute),
 	}
@@ -40,18 +43,23 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", health)
 
 	mux.HandleFunc("GET /api/estado", s.getState)
-	mux.HandleFunc("POST /api/apostadores", s.register)
-	mux.HandleFunc("GET /api/apostadores", s.listPlayers)
+	mux.HandleFunc("GET /api/boloes", s.listBoloes)
+	mux.HandleFunc("GET /api/boloes/{bolao}", s.getBolao)
+	mux.HandleFunc("GET /api/boloes/{bolao}/apostadores", s.listPlayers)
+	mux.HandleFunc("POST /api/boloes/{bolao}/apostadores", s.register)
+	mux.HandleFunc("GET /api/boloes/{bolao}/resumo", s.getPlan)
 	mux.HandleFunc("GET /api/minha-aposta/{token}", s.myBet)
 	mux.HandleFunc("GET /api/minha-aposta/{token}/qrcode.png", s.myQR)
-	mux.HandleFunc("GET /api/aposta", s.getPlan)
 
 	mux.HandleFunc("POST /api/admin/login", s.login)
 	mux.HandleFunc("POST /api/admin/logout", s.logout)
+	mux.HandleFunc("POST /api/admin/boloes", s.auth.require(s.createBolao))
+	mux.HandleFunc("GET /api/admin/boloes/{bolao}", s.auth.require(s.adminGetBolao))
+	mux.HandleFunc("PUT /api/admin/boloes/{bolao}", s.auth.require(s.updateBolao))
+	mux.HandleFunc("POST /api/admin/boloes/{bolao}/sortear", s.auth.require(s.draw))
+	mux.HandleFunc("POST /api/admin/boloes/{bolao}/reabrir", s.auth.require(s.reopen))
 	mux.HandleFunc("PATCH /api/admin/apostadores/{id}", s.auth.require(s.setStatus))
 	mux.HandleFunc("DELETE /api/admin/apostadores/{id}", s.auth.require(s.deletePlayer))
-	mux.HandleFunc("POST /api/admin/sortear", s.auth.require(s.draw))
-	mux.HandleFunc("POST /api/admin/reabrir", s.auth.require(s.reopen))
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -75,22 +83,280 @@ func readJSON(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
 }
 
+// ---------- bolões ----------
+
+// closeIfDue closes and draws a bolão whose end date has passed.
+func (s *server) closeIfDue(ctx context.Context, b *Bolao) error {
+	if !b.Due(s.now()) {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.store.GetBolao(ctx, b.ID)
+	if err != nil {
+		return err
+	}
+	if !cur.Due(s.now()) {
+		*b = cur
+		return nil
+	}
+	at := *cur.EndAt
+	if err := s.store.Draw(ctx, b.ID, at); err != nil {
+		return err
+	}
+	log.Printf("bolão %s encerrado e sorteado automaticamente (fim %s)", b.ID, at.Format(time.RFC3339))
+	cur.Closed, cur.DrawnAt = true, &at
+	*b = cur
+	return nil
+}
+
+// closeDue runs closeIfDue on every bolão. main calls it periodically.
+func (s *server) closeDue(ctx context.Context) {
+	list, err := s.store.ListBoloes(ctx)
+	if err != nil {
+		log.Printf("verificando bolões: %v", err)
+		return
+	}
+	for i := range list {
+		if err := s.closeIfDue(ctx, &list[i]); err != nil {
+			log.Printf("encerrando bolão %s: %v", list[i].ID, err)
+		}
+	}
+}
+
+// bolao loads the bolão named in the URL, closing it first if it is due.
+func (s *server) bolao(w http.ResponseWriter, r *http.Request) (Bolao, bool) {
+	b, err := s.store.GetBolao(r.Context(), r.PathValue("bolao"))
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "bolão não encontrado")
+		return b, false
+	} else if err != nil {
+		internal(w, err)
+		return b, false
+	}
+	if err := s.closeIfDue(r.Context(), &b); err != nil {
+		internal(w, err)
+		return b, false
+	}
+	return b, true
+}
+
+type bolaoView struct {
+	Bolao
+	Phase string `json:"fase"`
+	// PixAdmin is only filled for admins (the edit form).
+	PixAdmin *Pix `json:"pix,omitempty"`
+}
+
+func (s *server) viewBolao(b Bolao, admin bool) bolaoView {
+	v := bolaoView{Bolao: b, Phase: b.Phase(s.now())}
+	if admin {
+		p := b.Pix
+		v.PixAdmin = &p
+	}
+	return v
+}
+
 func (s *server) getState(w http.ResponseWriter, r *http.Request) {
-	round, err := s.store.Round(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"admin": s.auth.user(r)})
+}
+
+func (s *server) listBoloes(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.ListBoloes(r.Context())
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"titulo":                s.cfg.Bolao.Title,
-		"contribuicaoCentavos":  toCents(s.cfg.Bolao.Contribution),
-		"apostaSimplesCentavos": toCents(s.cfg.Bolao.BetPrice),
-		"encerrado":             round.Closed,
-		"sorteadoEm":            round.DrawnAt,
-		"admin":                 s.auth.user(r),
-		"numerosPorPessoa":      s.cfg.Bolao.NumbersPerPerson,
+	for i := range list {
+		if err := s.closeIfDue(r.Context(), &list[i]); err != nil {
+			internal(w, err)
+			return
+		}
+	}
+	order := map[string]int{"aberto": 0, "em_breve": 1, "encerrado": 2}
+	now := s.now()
+	sort.SliceStable(list, func(i, j int) bool {
+		pi, pj := order[list[i].Phase(now)], order[list[j].Phase(now)]
+		if pi != pj {
+			return pi < pj
+		}
+		return list[i].StartAt.After(list[j].StartAt)
 	})
+	out := make([]bolaoView, 0, len(list))
+	for _, b := range list {
+		out = append(out, s.viewBolao(b, false))
+	}
+	writeJSON(w, http.StatusOK, out)
 }
+
+func (s *server) getBolao(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.bolao(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.viewBolao(b, false))
+}
+
+func (s *server) adminGetBolao(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.bolao(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.viewBolao(b, true))
+}
+
+type bolaoInput struct {
+	Nome             string  `json:"nome"`
+	NumerosPorPessoa int     `json:"numerosPorPessoa"`
+	Contribuicao     float64 `json:"contribuicao"`
+	ApostaSimples    float64 `json:"apostaSimples"`
+	MaxNumeros       int     `json:"maxNumeros"`
+	Pix              Pix     `json:"pix"`
+	Inicio           string  `json:"inicio"`
+	Fim              string  `json:"fim"`
+}
+
+// apply validates the input and copies it into b.
+func (in bolaoInput) apply(b *Bolao) error {
+	name := strings.Join(strings.Fields(in.Nome), " ")
+	if n := utf8.RuneCountInString(name); n < 3 || n > 80 {
+		return errors.New("o nome do bolão deve ter entre 3 e 80 letras")
+	}
+	if in.NumerosPorPessoa < 1 || in.NumerosPorPessoa > 6 {
+		return errors.New("números por pessoa deve ser de 1 a 6")
+	}
+	if in.Contribuicao <= 0 || in.ApostaSimples <= 0 {
+		return errors.New("os valores devem ser maiores que zero")
+	}
+	if in.MaxNumeros == 0 {
+		in.MaxNumeros = 20
+	}
+	if in.MaxNumeros < 6 || in.MaxNumeros > 20 {
+		return errors.New("o maior jogo deve ter de 6 a 20 números")
+	}
+	pix := Pix{Key: strings.TrimSpace(in.Pix.Key), Name: strings.TrimSpace(in.Pix.Name), City: strings.TrimSpace(in.Pix.City)}
+	if pix.Key == "" || pix.Name == "" || pix.City == "" {
+		return errors.New("preencha a chave, o nome e a cidade do PIX")
+	}
+	start, err := time.Parse(time.RFC3339, in.Inicio)
+	if err != nil {
+		return errors.New("data de início inválida")
+	}
+	var end *time.Time
+	if strings.TrimSpace(in.Fim) != "" {
+		e, err := time.Parse(time.RFC3339, in.Fim)
+		if err != nil {
+			return errors.New("data de término inválida")
+		}
+		if !e.After(start) {
+			return errors.New("o término deve ser depois do início")
+		}
+		end = &e
+	}
+	b.Name, b.NumbersPerPerson = name, in.NumerosPorPessoa
+	b.Contribution, b.BetPrice, b.MaxNumbers = toCents(in.Contribuicao), toCents(in.ApostaSimples), in.MaxNumeros
+	b.Pix, b.StartAt, b.EndAt = pix, start, end
+	return nil
+}
+
+func (s *server) createBolao(w http.ResponseWriter, r *http.Request) {
+	var in bolaoInput
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	b := Bolao{CreatedAt: s.now()}
+	if err := in.apply(&b); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	base := slugify(b.Name)
+	b.ID = base
+	for i := 2; ; i++ {
+		_, err := s.store.GetBolao(r.Context(), b.ID)
+		if errors.Is(err, ErrNotFound) {
+			break
+		} else if err != nil {
+			internal(w, err)
+			return
+		}
+		b.ID = fmt.Sprintf("%s-%d", base, i)
+	}
+	if err := s.store.SaveBolao(r.Context(), b); err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s criou o bolão %s", s.auth.user(r), b.ID)
+	writeJSON(w, http.StatusCreated, s.viewBolao(b, true))
+}
+
+func (s *server) updateBolao(w http.ResponseWriter, r *http.Request) {
+	var in bolaoInput
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.store.GetBolao(r.Context(), r.PathValue("bolao"))
+	if errors.Is(err, ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "bolão não encontrado")
+		return
+	} else if err != nil {
+		internal(w, err)
+		return
+	}
+	if err := in.apply(&b); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.SaveBolao(r.Context(), b); err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s editou o bolão %s", s.auth.user(r), b.ID)
+	writeJSON(w, http.StatusOK, s.viewBolao(b, true))
+}
+
+func (s *server) draw(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.bolao(w, r)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	err := s.store.Draw(r.Context(), b.ID, s.now())
+	s.mu.Unlock()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s: bolão %s sorteado e encerrado", s.auth.user(r), b.ID)
+	s.getPlan(w, r)
+}
+
+func (s *server) reopen(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.bolao(w, r)
+	if !ok {
+		return
+	}
+	if b.EndAt != nil && !s.now().Before(*b.EndAt) {
+		writeErr(w, http.StatusConflict, "a data de término já passou. Edite o bolão e mude o término antes de reabrir.")
+		return
+	}
+	s.mu.Lock()
+	err := s.store.Reopen(r.Context(), b.ID)
+	s.mu.Unlock()
+	if err != nil {
+		internal(w, err)
+		return
+	}
+	log.Printf("admin %s: bolão %s reaberto", s.auth.user(r), b.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------- apostadores ----------
 
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -99,6 +365,10 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "dados inválidos")
+		return
+	}
+	b, ok := s.bolao(w, r)
+	if !ok {
 		return
 	}
 	in.Nome = strings.Join(strings.Fields(in.Nome), " ")
@@ -110,20 +380,29 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "informe seu nome completo (nome e sobrenome)")
 		return
 	}
-	want := s.cfg.Bolao.NumbersPerPerson
-	if len(in.Numeros) != want {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want))
-		return
-	}
+	want := b.NumbersPerPerson
+	bad := len(in.Numeros) != want
 	seen := map[int]bool{}
 	for _, n := range in.Numeros {
 		if n < 1 || n > 60 || seen[n] {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want))
-			return
+			bad = true
 		}
 		seen[n] = true
 	}
+	if bad {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("escolha %d números diferentes de 1 a 60", want))
+		return
+	}
 	slices.Sort(in.Numeros)
+
+	switch b.Phase(s.now()) {
+	case "em_breve":
+		writeErr(w, http.StatusConflict, "as apostas deste bolão ainda não começaram")
+		return
+	case "encerrado":
+		writeErr(w, http.StatusConflict, "as apostas deste bolão já foram encerradas")
+		return
+	}
 
 	if !s.regLimit.Allow(s.ip(r)) {
 		log.Printf("limite de registros atingido para %s", s.ip(r))
@@ -133,18 +412,18 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	round, err := s.store.Round(r.Context())
+	cur, err := s.store.GetBolao(r.Context(), b.ID)
 	if err != nil {
 		internal(w, err)
 		return
 	}
-	if round.Closed {
-		writeErr(w, http.StatusConflict, "as apostas já foram encerradas")
+	if cur.Closed {
+		writeErr(w, http.StatusConflict, "as apostas deste bolão já foram encerradas")
 		return
 	}
-	now := time.Now()
+	now := s.now()
 	p := Player{
-		ID: randomHex(8), Name: in.Nome, Numbers: in.Numeros, Status: StatusPendente,
+		ID: randomHex(8), BolaoID: b.ID, Name: in.Nome, Numbers: in.Numeros, Status: StatusPendente,
 		Token: randomHex(16), TxID: newTxID(), CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.CreatePlayer(r.Context(), p); err != nil {
@@ -162,19 +441,21 @@ type playerView struct {
 	AdminToken string `json:"token,omitempty"`
 }
 
-func (s *server) validPicks(p Player) bool {
-	return len(p.Numbers) == s.cfg.Bolao.NumbersPerPerson
-}
+func validPicks(b Bolao, p Player) bool { return len(p.Numbers) == b.NumbersPerPerson }
 
-func (s *server) view(p Player, txid string) playerView {
+func viewPlayer(b Bolao, p Player, txid string) playerView {
 	if p.Numbers == nil {
 		p.Numbers = []int{}
 	}
-	return playerView{Player: p, TxID: txid, Invalid: !s.validPicks(p)}
+	return playerView{Player: p, TxID: txid, Invalid: !validPicks(b, p)}
 }
 
 func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
-	players, err := s.store.ListPlayers(r.Context())
+	b, ok := s.bolao(w, r)
+	if !ok {
+		return
+	}
+	players, err := s.store.ListPlayers(r.Context(), b.ID)
 	if err != nil {
 		internal(w, err)
 		return
@@ -186,7 +467,7 @@ func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
 		if p.Status == StatusNegado && !showDenied {
 			continue
 		}
-		v := s.view(p, "")
+		v := viewPlayer(b, p, "")
 		if admin {
 			v.TxID = p.TxID
 			v.AdminToken = p.Token
@@ -196,12 +477,34 @@ func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *server) pixFor(p Player) string {
-	return pixPayload(s.cfg.Pix.Key, s.cfg.Pix.Name, s.cfg.Pix.City, p.TxID, toCents(s.cfg.Bolao.Contribution))
+func pixFor(b Bolao, p Player) string {
+	return pixPayload(b.Pix.Key, b.Pix.Name, b.Pix.City, p.TxID, b.Contribution)
+}
+
+// playerAndBolao loads the player for the token in the URL and its bolão.
+func (s *server) playerAndBolao(r *http.Request) (Player, Bolao, error) {
+	p, err := s.store.PlayerByToken(r.Context(), r.PathValue("token"))
+	if err != nil {
+		return p, Bolao{}, err
+	}
+	b, err := s.store.GetBolao(r.Context(), p.BolaoID)
+	if err != nil {
+		return p, b, err
+	}
+	if err := s.closeIfDue(r.Context(), &b); err != nil {
+		return p, b, err
+	}
+	if b.Closed {
+		// The draw may have just changed this player's status.
+		if p2, err := s.store.PlayerByToken(r.Context(), p.Token); err == nil {
+			p = p2
+		}
+	}
+	return p, b, nil
 }
 
 func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.PlayerByToken(r.Context(), r.PathValue("token"))
+	p, b, err := s.playerAndBolao(r)
 	if errors.Is(err, ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "aposta não encontrada")
 		return
@@ -209,25 +512,25 @@ func (s *server) myBet(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	out := map[string]any{"apostador": s.view(p, p.TxID)}
+	out := map[string]any{"apostador": viewPlayer(b, p, p.TxID), "bolao": s.viewBolao(b, false)}
 	if p.Status == StatusAguardando {
 		out["pix"] = map[string]any{
-			"copiaECola":    s.pixFor(p),
-			"chave":         s.cfg.Pix.Key,
-			"favorecido":    s.cfg.Pix.Name,
-			"valorCentavos": toCents(s.cfg.Bolao.Contribution),
+			"copiaECola":    pixFor(b, p),
+			"chave":         b.Pix.Key,
+			"favorecido":    b.Pix.Name,
+			"valorCentavos": b.Contribution,
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) myQR(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.PlayerByToken(r.Context(), r.PathValue("token"))
+	p, b, err := s.playerAndBolao(r)
 	if err != nil || p.Status != StatusAguardando {
 		http.NotFound(w, r)
 		return
 	}
-	png, err := qrcode.Encode(s.pixFor(p), qrcode.Medium, 320)
+	png, err := qrcode.Encode(pixFor(b, p), qrcode.Medium, 320)
 	if err != nil {
 		internal(w, err)
 		return
@@ -238,12 +541,11 @@ func (s *server) myQR(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
-	players, err := s.store.ListPlayers(r.Context())
-	if err != nil {
-		internal(w, err)
+	b, ok := s.bolao(w, r)
+	if !ok {
 		return
 	}
-	round, err := s.store.Round(r.Context())
+	players, err := s.store.ListPlayers(r.Context(), b.ID)
 	if err != nil {
 		internal(w, err)
 		return
@@ -252,12 +554,12 @@ func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
 	people := 0
 	for _, p := range players {
 		// Only complete registrations with the right amount of numbers count.
-		if p.Status == StatusCompleto && s.validPicks(p) {
+		if p.Status == StatusCompleto && validPicks(b, p) {
 			nums = append(nums, p.Numbers...)
 			people++
 		}
 	}
-	plan := planBets(nums, people, toCents(s.cfg.Bolao.Contribution), toCents(s.cfg.Bolao.BetPrice), s.cfg.Bolao.MaxNumbers)
+	plan := planBets(nums, people, b.Contribution, b.BetPrice, b.MaxNumbers)
 	counts := make([]int, 60)
 	copy(counts, plan.Counts[1:])
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -267,10 +569,12 @@ func (s *server) getPlan(w http.ResponseWriter, r *http.Request) {
 		"apostas":       plan.Bets,
 		"saldoCentavos": plan.Remainder,
 		"sobras":        plan.Leftover,
-		"encerrado":     round.Closed,
-		"sorteadoEm":    round.DrawnAt,
+		"encerrado":     b.Closed,
+		"sorteadoEm":    b.DrawnAt,
 	})
 }
+
+// ---------- admin ----------
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -319,8 +623,8 @@ func (s *server) setStatus(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	log.Printf("admin %s: %s (%s) -> %s", s.auth.user(r), p.Name, p.ID, p.Status)
-	writeJSON(w, http.StatusOK, s.view(p, p.TxID))
+	log.Printf("admin %s: %s (%s, bolão %s) -> %s", s.auth.user(r), p.Name, p.ID, p.BolaoID, p.Status)
+	writeJSON(w, http.StatusOK, map[string]any{"id": p.ID, "status": p.Status})
 }
 
 func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
@@ -332,28 +636,6 @@ func (s *server) deletePlayer(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	log.Printf("admin %s: excluiu %s (%s, números %v, %s)", s.auth.user(r), p.Name, p.ID, p.Numbers, p.Status)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *server) draw(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.store.Draw(r.Context(), time.Now()); err != nil {
-		internal(w, err)
-		return
-	}
-	log.Printf("admin %s: apostas sorteadas e encerradas", s.auth.user(r))
-	s.getPlan(w, r)
-}
-
-func (s *server) reopen(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.store.Reopen(r.Context()); err != nil {
-		internal(w, err)
-		return
-	}
-	log.Printf("admin %s: apostas reabertas", s.auth.user(r))
+	log.Printf("admin %s: excluiu %s (%s, bolão %s, números %v, %s)", s.auth.user(r), p.Name, p.ID, p.BolaoID, p.Numbers, p.Status)
 	w.WriteHeader(http.StatusNoContent)
 }

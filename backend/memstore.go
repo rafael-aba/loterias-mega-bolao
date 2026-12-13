@@ -10,11 +10,41 @@ import (
 // memStore is an in-memory Store used by tests and for local runs without Mongo.
 type memStore struct {
 	mu      sync.Mutex
+	boloes  []Bolao
 	players []Player
-	round   Round
 }
 
 func newMemStore() *memStore { return &memStore{} }
+
+func (m *memStore) ListBoloes(context.Context) ([]Bolao, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.boloes), nil
+}
+
+func (m *memStore) GetBolao(_ context.Context, id string) (Bolao, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, b := range m.boloes {
+		if b.ID == id {
+			return b, nil
+		}
+	}
+	return Bolao{}, ErrNotFound
+}
+
+func (m *memStore) SaveBolao(_ context.Context, b Bolao) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.boloes {
+		if m.boloes[i].ID == b.ID {
+			m.boloes[i] = b
+			return nil
+		}
+	}
+	m.boloes = append(m.boloes, b)
+	return nil
+}
 
 func (m *memStore) CreatePlayer(_ context.Context, p Player) error {
 	m.mu.Lock()
@@ -23,10 +53,16 @@ func (m *memStore) CreatePlayer(_ context.Context, p Player) error {
 	return nil
 }
 
-func (m *memStore) ListPlayers(context.Context) ([]Player, error) {
+func (m *memStore) ListPlayers(_ context.Context, bolaoID string) ([]Player, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return slices.Clone(m.players), nil
+	var out []Player
+	for _, p := range m.players {
+		if p.BolaoID == bolaoID {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 func (m *memStore) PlayerByToken(_ context.Context, token string) (Player, error) {
@@ -65,28 +101,54 @@ func (m *memStore) DeletePlayer(_ context.Context, id string) (Player, error) {
 	return Player{}, ErrNotFound
 }
 
-func (m *memStore) Round(context.Context) (Round, error) {
+func (m *memStore) Draw(_ context.Context, bolaoID string, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.round, nil
-}
-
-func (m *memStore) Draw(_ context.Context, at time.Time) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.round = Round{Closed: true, DrawnAt: &at}
+	found := false
+	for i := range m.boloes {
+		if m.boloes[i].ID == bolaoID {
+			m.boloes[i].Closed = true
+			m.boloes[i].DrawnAt = &at
+			found = true
+		}
+	}
+	if !found {
+		return ErrNotFound
+	}
 	for i := range m.players {
-		if s := m.players[i].Status; s == StatusPendente || s == StatusAguardando {
-			m.players[i].Status = StatusNegado
-			m.players[i].UpdatedAt = at
+		p := &m.players[i]
+		if p.BolaoID == bolaoID && (p.Status == StatusPendente || p.Status == StatusAguardando) {
+			p.Status = StatusNegado
+			p.UpdatedAt = at
 		}
 	}
 	return nil
 }
 
-func (m *memStore) Reopen(context.Context) error {
+func (m *memStore) Reopen(_ context.Context, bolaoID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.round = Round{}
-	return nil
+	for i := range m.boloes {
+		if m.boloes[i].ID == bolaoID {
+			m.boloes[i].Closed = false
+			m.boloes[i].DrawnAt = nil
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (m *memStore) Migrate(_ context.Context, def Bolao) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.boloes) > 0 {
+		return false, nil
+	}
+	m.boloes = append(m.boloes, def)
+	for i := range m.players {
+		if m.players[i].BolaoID == "" {
+			m.players[i].BolaoID = def.ID
+		}
+	}
+	return true, nil
 }

@@ -7,14 +7,32 @@ const STATUS = {
   completo: "Completo",
 };
 
-let estado = { admin: "", encerrado: false, contribuicaoCentavos: 1200 };
+let estado = { admin: "" };
+let bolao = null; // bolão que está sendo visto
+const urlB = (sub = "") => `#/b/${encodeURIComponent(bolao.id)}${sub}`;
+const apiB = (sub = "") => `/api/boloes/${encodeURIComponent(bolao.id)}${sub}`;
+const FASES = { aberto: "Aberto", em_breve: "Em breve", encerrado: "Encerrado" };
+const faseBadge = (f) => `<span class="status fase-${f}">${FASES[f] || f}</span>`;
+const FUSO = "America/Sao_Paulo";
 const conteudo = document.getElementById("conteudo");
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const bolasDe = (nums) => (nums || []).map((n) => `<span class="bola">${String(n).padStart(2, "0")}</span>`).join(" ");
 const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const badge = (s) => `<span class="status st-${s}">${STATUS[s] || s}</span>`;
-const dataHora = (d) => new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const dataHora = (d) => new Date(d).toLocaleString("pt-BR", { timeZone: FUSO, dateStyle: "short", timeStyle: "short" });
+const dataLonga = (d) => new Date(d).toLocaleString("pt-BR", { timeZone: FUSO, day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+// Converte uma data para o valor de um <input type="datetime-local"> no horário de Brasília.
+function paraInputSP(iso) {
+  if (!iso) return "";
+  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${partes.year}-${partes.month}-${partes.day}T${partes.hour}:${partes.minute}`;
+}
+// O horário de Brasília é UTC-3 (sem horário de verão desde 2019).
+const deInputSP = (v) => (v ? `${v}:00-03:00` : "");
 
 async function api(metodo, url, corpo) {
   const r = await fetch(url, {
@@ -57,8 +75,21 @@ fundo.onclick = () => abrirMenu(false);
 menu.addEventListener("click", (e) => { if (e.target.tagName === "A") abrirMenu(false); });
 
 function atualizarMenu(rota) {
-  document.querySelectorAll(".menu a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
-  document.getElementById("link-admin").textContent = estado.admin ? `Admin: ${estado.admin} (sair)` : "Entrar (admin)";
+  let html = `<a href="#/" data-rota="inicio">Bolões</a>`;
+  if (bolao) {
+    html += `<hr><div class="menu-titulo">${esc(bolao.nome)}</div>
+      <a href="${urlB()}" data-rota="instrucoes">Instruções</a>
+      <a href="${urlB("/apostar")}" data-rota="apostar">Apostar</a>
+      <a href="${urlB("/apostadores")}" data-rota="apostadores">Apostadores</a>
+      <a href="${urlB("/resumo")}" data-rota="resumo">Resumo do Bolão</a>
+      ${estado.admin ? `<a href="${urlB("/editar")}" data-rota="editar">Editar bolão</a>` : ""}`;
+  }
+  html += `<hr><a href="#/minha-aposta" data-rota="minha-aposta">Minhas Apostas</a>`;
+  if (estado.admin) html += `<a href="#/novo" data-rota="novo">Novo bolão</a>`;
+  html += `<hr><a href="#/admin" data-rota="admin">${estado.admin ? `Admin: ${esc(estado.admin)} (sair)` : "Entrar (admin)"}</a>`;
+  const links = document.getElementById("menu-links");
+  links.innerHTML = html;
+  links.querySelectorAll("a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
 }
 
 // ---------- tema (escuro por padrão) ----------
@@ -74,43 +105,95 @@ document.getElementById("tema").onclick = () => {
 aplicarTema();
 
 // ---------- rotas ----------
+const NOMES = {
+  inicio: "Bolões", instrucoes: "Instruções", apostar: "Apostar", apostadores: "Apostadores", resumo: "Resumo do Bolão",
+  editar: "Editar bolão", novo: "Novo bolão", "minha-aposta": "Minhas Apostas",
+};
+
+// Bolão usado pelos links antigos (#/apostar etc.): o último visto, ou o primeiro da lista.
+async function bolaoPadrao() {
+  const lista = await api("GET", "/api/boloes");
+  const ultimo = localStorage.getItem("bolaoAtual");
+  return (lista.find((b) => b.id === ultimo) || lista[0] || {}).id;
+}
+
+function titulo(nome, sub) {
+  document.getElementById("pagina").textContent = nome;
+  document.getElementById("titulo").textContent = sub;
+  document.title = `${nome} · ${sub}`;
+}
+
 async function rotear() {
   abrirMenu(false);
-  const [rota, param] = location.hash.replace(/^#\/?/, "").split("/");
-  try {
-    estado = await api("GET", "/api/estado");
-    document.getElementById("titulo").textContent = estado.titulo;
-  } catch (_) { /* segue com o estado anterior */ }
-  const r = rota === "registrar" ? "apostar" : (rota || "instrucoes");
-  atualizarMenu(r);
-  const paginas = { instrucoes, apostar: registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
-  const nomes = { instrucoes: "Instruções", apostar: "Apostar", apostadores: "Apostadores", aposta: "Resumo do Bolão", "minha-aposta": "Minhas Apostas", admin: estado.admin ? "Sair" : "Entrar (admin)" };
-  const nomePagina = nomes[paginas[r] ? r : "instrucoes"];
-  document.getElementById("pagina").textContent = nomePagina;
-  document.title = `${nomePagina} · ${estado.titulo || "Bolão"}`;
+  const partes = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  try { estado = await api("GET", "/api/estado"); } catch (_) { /* segue com o estado anterior */ }
   conteudo.innerHTML = `<p class="mini">Carregando…</p>`;
+  let rota, pagina, param;
   try {
-    await (paginas[r] || instrucoes)(param);
+    if (partes[0] === "b" && partes[1]) {
+      bolao = await api("GET", `/api/boloes/${encodeURIComponent(partes[1])}`);
+      localStorage.setItem("bolaoAtual", bolao.id);
+      const paginas = { instrucoes, apostar: registrar, apostadores, resumo: aposta, editar: editarBolao };
+      rota = paginas[partes[2]] ? partes[2] : "instrucoes";
+      pagina = paginas[rota];
+    } else {
+      const legado = { instrucoes: "", apostar: "/apostar", registrar: "/apostar", apostadores: "/apostadores", aposta: "/resumo" };
+      if (partes[0] in legado) {
+        const id = await bolaoPadrao();
+        location.replace(id ? `#/b/${encodeURIComponent(id)}${legado[partes[0]]}` : "#/");
+        return;
+      }
+      const paginas = { inicio, "minha-aposta": minhaAposta, admin, novo: novoBolao };
+      rota = paginas[partes[0]] ? partes[0] : "inicio";
+      pagina = paginas[rota];
+      param = partes[1];
+      bolao = null;
+    }
+    atualizarMenu(rota);
+    titulo(rota === "admin" ? (estado.admin ? "Sair" : "Entrar (admin)") : NOMES[rota], bolao ? bolao.nome : "Bolões da família");
+    await pagina(param);
   } catch (e) {
+    atualizarMenu(rota);
     conteudo.innerHTML = `<div class="cartao erro">${esc(e.message)}</div>`;
   }
 }
 window.addEventListener("hashchange", rotear);
 rotear();
 
+// ---------- Bolões (início) ----------
+function periodo(b) {
+  return b.fim ? `De ${dataHora(b.inicio)} até ${dataHora(b.fim)}` : `A partir de ${dataHora(b.inicio)} (sem data de término)`;
+}
+
+async function inicio() {
+  const lista = await api("GET", "/api/boloes");
+  const cartoes = lista.map((b) => `
+    <a class="cartao cartao-link" href="#/b/${encodeURIComponent(b.id)}">
+      <div class="linha-titulo"><b>${esc(b.nome)}</b> ${faseBadge(b.fase)}</div>
+      <p class="mini">${periodo(b)}</p>
+      <p class="mini">${reais(b.contribuicaoCentavos)} por pessoa · ${b.numerosPorPessoa} ${b.numerosPorPessoa === 1 ? "número" : "números"} por aposta</p>
+    </a>`).join("");
+  conteudo.innerHTML = `
+    ${estado.admin ? `<div class="acoes" style="margin:0 0 16px"><a class="btn botao-link" href="#/novo">+ Novo bolão</a></div>` : ""}
+    ${cartoes || `<div class="cartao"><p>Nenhum bolão por enquanto.${estado.admin ? " Crie o primeiro em “Novo bolão”." : ""}</p></div>`}`;
+}
+
 // ---------- Instruções ----------
 async function instrucoes() {
-  const qtd = estado.numerosPorPessoa || 2;
-  const valor = reais(estado.contribuicaoCentavos || 1200);
+  const qtd = bolao.numerosPorPessoa;
+  const valor = reais(bolao.contribuicaoCentavos);
   conteudo.innerHTML = `
     <div class="cartao instrucoes">
-      <h3>Bem-vindo ao ${esc(estado.titulo || "Bolão da Mega da Virada")}! 🍀</h3>
-      <p>Vamos juntar a família para apostar na Mega da Virada. Cada participante contribui com <b>${valor}</b>
-      e sugere <b>${qtd} números diferentes</b> de 1 a 60. Com o dinheiro arrecadado, fazemos os maiores jogos possíveis
+      <h3>Bem-vindo ao ${esc(bolao.nome)}! 🍀</h3>
+      <p>Vamos juntar a família para apostar na Mega-Sena. Cada participante contribui com <b>${valor}</b>
+      e sugere <b>${qtd === 1 ? "1 número" : `${qtd} números diferentes`}</b> de 1 a 60. Com o dinheiro arrecadado, fazemos os maiores jogos possíveis
       usando os números sugeridos por todos.</p>
-      ${estado.encerrado
-        ? `<div class="aviso">As apostas estão encerradas. Veja os jogos em <a href="#/aposta">Resumo do Bolão</a>.</div>`
-        : `<div class="acoes"><a class="btn botao-link" href="#/apostar">Quero apostar</a></div>`}
+      <p>${faseBadge(bolao.fase)} <span class="mini">${periodo(bolao)} (horário de Brasília)</span></p>
+      ${bolao.fase === "encerrado"
+        ? `<div class="aviso">As apostas estão encerradas. Veja os jogos em <a href="${urlB("/resumo")}">Resumo do Bolão</a>.</div>`
+        : bolao.fase === "em_breve"
+          ? `<div class="aviso">As apostas começam em ${dataLonga(bolao.inicio)}.</div>`
+          : `<div class="acoes"><a class="btn botao-link" href="${urlB("/apostar")}">Quero apostar</a></div>`}
     </div>
 
     <div class="cartao instrucoes">
@@ -121,14 +204,15 @@ async function instrucoes() {
         <li>Cada aposta custa <b>${valor}</b> e tem <b>${qtd} números diferentes</b>, de 1 a 60.</li>
         <li><b>Pague somente usando o QR Code (ou o PIX copia e cola) mostrado para a sua aposta.</b>
         Cada código é único e é assim que identificamos o seu pagamento.</li>
-        <li>Quando as apostas forem encerradas, quem ainda não tiver o pagamento confirmado fica de fora.</li>
+        <li>${bolao.fim ? `As apostas encerram em <b>${dataLonga(bolao.fim)}</b>, e os jogos são montados automaticamente nessa hora.` : "Os organizadores avisam quando as apostas forem encerradas."}
+        Quem ainda não tiver o pagamento confirmado fica de fora.</li>
       </ul>
     </div>
 
     <div class="cartao instrucoes">
       <h3>Como funciona</h3>
       <ol class="passos">
-        <li><b>Faça sua aposta.</b> Em <a href="#/apostar">Apostar</a>, informe seu nome e escolha seus ${qtd} números.
+        <li><b>Faça sua aposta.</b> Em <a href="${urlB("/apostar")}">Apostar</a>, informe seu nome e escolha seus ${qtd} números.
         Sua aposta fica com o status ${badge("pendente")}.</li>
         <li><b>Aguarde a aprovação.</b> Um organizador confere a aposta. Quando aprovada, o status muda para
         ${badge("aguardando_pagamento")}. Se não for aprovada, fica como ${badge("negado")}.</li>
@@ -155,28 +239,32 @@ async function instrucoes() {
       <h3>Como os jogos são montados</h3>
       <ul>
         <li>O total arrecadado é usado para fazer os <b>maiores jogos possíveis</b>, pelo preço oficial da Mega-Sena
-        (${reais(estado.apostaSimplesCentavos || 600)} o jogo simples de 6 números; jogos com mais números custam mais).</li>
+        (${reais(bolao.apostaSimplesCentavos)} o jogo simples de 6 números; jogos com mais números custam mais).</li>
         <li>Os números de cada jogo vêm dos números sugeridos pelos participantes com status Completo.
         Os mais sugeridos entram primeiro.</li>
         <li>Cada sugestão vale uma vaga: um número sugerido por 3 pessoas pode aparecer em até 3 jogos.</li>
         <li>Se ainda faltarem números para completar um jogo, aparece um <span class="bola q" style="width:28px;height:28px">?</span>.</li>
-        <li>Acompanhe tudo em <a href="#/apostadores">Apostadores</a> e <a href="#/aposta">Resumo do Bolão</a>.</li>
+        <li>Acompanhe tudo em <a href="${urlB("/apostadores")}">Apostadores</a> e <a href="${urlB("/resumo")}">Resumo do Bolão</a>.</li>
       </ul>
     </div>`;
 }
 
 // ---------- Apostar ----------
 async function registrar() {
-  if (estado.encerrado) {
-    conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Resumo do Bolão</a>.</div>`;
+  if (bolao.fase === "encerrado") {
+    conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="${urlB("/resumo")}">Resumo do Bolão</a>.</div>`;
     return;
   }
-  const qtd = estado.numerosPorPessoa || 2;
+  if (bolao.fase === "em_breve") {
+    conteudo.innerHTML = `<div class="aviso">As apostas deste bolão começam em ${dataLonga(bolao.inicio)}.</div>`;
+    return;
+  }
+  const qtd = bolao.numerosPorPessoa;
   const txtQtd = qtd === 1 ? "1 número" : `${qtd} números diferentes`;
   let escolhidos = [];
   conteudo.innerHTML = `
     <div class="cartao">
-      <p>Cada participante escolhe <b>${txtQtd}</b> e contribui com <b>${reais(estado.contribuicaoCentavos)}</b>.
+      <p>Cada participante escolhe <b>${txtQtd}</b> e contribui com <b>${reais(bolao.contribuicaoCentavos)}</b>.
       Depois que um admin aprovar, você verá o QR Code do PIX para pagar.</p>
       <form id="form">
         <label for="nome">Seu nome completo</label>
@@ -226,7 +314,7 @@ async function registrar() {
     if (nome.split(/\s+/).filter(Boolean).length < 2) { msg.innerHTML = `<p class="erro">Informe seu nome completo (nome e sobrenome).</p>`; return; }
     if (escolhidos.length !== qtd) { msg.innerHTML = `<p class="erro">Escolha ${txtQtd}.</p>`; return; }
     try {
-      const r = await api("POST", "/api/apostadores", { nome, numeros: [...escolhidos].sort((a, b) => a - b) });
+      const r = await api("POST", apiB("/apostadores"), { nome, numeros: [...escolhidos].sort((a, b) => a - b) });
       minhas.add(r.token, nome);
       location.hash = `#/minha-aposta/${r.token}`;
     } catch (err) {
@@ -242,8 +330,9 @@ async function minhaAposta(token) {
   if (!token) return listaMinhas();
   const d = await api("GET", `/api/minha-aposta/${encodeURIComponent(token)}`);
   const p = d.apostador;
+  const b = d.bolao;
   minhas.add(token, p.nome);
-  atualizarMenu("minha-aposta");
+  titulo("Minhas Apostas", b.nome);
   const link = linkDaAposta(token);
   let corpo = "";
   if (p.status === "pendente") corpo = `<p>Seu registro está aguardando aprovação de um admin. Volte a esta página mais tarde.</p>`;
@@ -264,7 +353,8 @@ async function minhaAposta(token) {
     <div class="cartao">
       <p><b>${esc(p.nome)}</b> · ${(p.numeros || []).length === 1 ? "número" : "números"} ${bolasDe(p.numeros)}</p>
       <p>Status: ${badge(p.status)}</p>
-      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${estado.numerosPorPessoa || 2} números diferentes. <a href="#/apostar">Aposte de novo</a>.</div>` : ""}
+      <p class="mini">Bolão: <a href="#/b/${encodeURIComponent(b.id)}">${esc(b.nome)}</a></p>
+      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${b.numerosPorPessoa} números diferentes. <a href="#/b/${encodeURIComponent(b.id)}/apostar">Aposte de novo</a>.</div>` : ""}
       ${corpo}
     </div>
     <div class="cartao">
@@ -296,7 +386,7 @@ async function listaMinhas() {
   const itens = await Promise.all(lista.map(async (x) => {
     try {
       const d = await api("GET", `/api/minha-aposta/${encodeURIComponent(x.token)}`);
-      return { ...x, p: d.apostador };
+      return { ...x, p: d.apostador, b: d.bolao };
     } catch (e) {
       return { ...x, erro: e.message };
     }
@@ -304,7 +394,7 @@ async function listaMinhas() {
   const cartoes = itens.map((x) => `
     <div class="cartao">
       ${x.p
-        ? `<p><b>${esc(x.p.nome)}</b> ${badge(x.p.status)}</p><div class="bolas">${bolasDe(x.p.numeros)}</div>`
+        ? `<p><b>${esc(x.p.nome)}</b> ${badge(x.p.status)}</p><p class="mini">${esc(x.b.nome)}</p><div class="bolas">${bolasDe(x.p.numeros)}</div>`
         : `<p><b>${esc(x.nome)}</b></p><p class="erro">Não foi possível carregar: ${esc(x.erro)}</p>`}
       <div class="acoes">
         ${x.p ? `<a class="btn pequeno botao-link" href="#/minha-aposta/${esc(x.token)}">Abrir</a>` : ""}
@@ -348,19 +438,19 @@ async function listaMinhas() {
 // ---------- Apostadores ----------
 let mostrarNegados = false;
 async function apostadores() {
-  const lista = await api("GET", `/api/apostadores${mostrarNegados ? "?negados=1" : ""}`);
+  const lista = await api("GET", apiB(`/apostadores${mostrarNegados ? "?negados=1" : ""}`));
   const adm = !!estado.admin;
   const linhas = lista.map((p, i) => `
     <tr>
       <td class="pos">${i + 1}</td>
       <td>${esc(p.nome)}${adm ? `<div class="mini">${esc(p.referencia || "")} · ${dataHora(p.criadoEm)}</div>` : ""}</td>
       <td><div class="bolas" style="margin:0;flex-wrap:nowrap">${bolasDe(p.numeros)}</div></td>
-      <td>${badge(p.status)}${p.invalido ? `<div><span class="status st-negado" title="Precisa de ${estado.numerosPorPessoa || 2} números">Inválida</span></div>` : ""}</td>
+      <td>${badge(p.status)}${p.invalido ? `<div><span class="status st-negado" title="Precisa de ${bolao.numerosPorPessoa} números">Inválida</span></div>` : ""}</td>
       ${adm ? `<td>${acoesAdmin(p)}</td>` : ""}
     </tr>`).join("");
   conteudo.innerHTML = `
     
-    ${estado.encerrado ? `<div class="aviso">Apostas encerradas.</div>` : ""}
+    ${bolao.fase === "encerrado" ? `<div class="aviso">Apostas encerradas.</div>` : ""}
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
       ${lista.length ? `<div class="tabela"><table class="${adm ? "tabela-admin" : ""}">
@@ -413,7 +503,7 @@ async function mudarStatus(id, status) {
 
 // ---------- Aposta ----------
 async function aposta() {
-  const d = await api("GET", "/api/aposta");
+  const d = await api("GET", apiB("/resumo"));
   d.apostas = Array.isArray(d.apostas) ? d.apostas : [];
   d.contagem = Array.isArray(d.contagem) && d.contagem.length === 60 ? d.contagem : new Array(60).fill(0);
   d.totalCentavos = d.totalCentavos || 0;
@@ -428,7 +518,7 @@ async function aposta() {
           <b>Jogo ${i + 1}</b> · ${a.quantidade} números · ${reais(a.custoCentavos)}
           <div class="bolas">${bolas(a.numeros)}</div>
         </div>`).join("")
-    : `<div class="cartao"><p>Ainda não há dinheiro suficiente para um jogo (${reais(estado.apostaSimplesCentavos)} o jogo simples).</p></div>`;
+    : `<div class="cartao"><p>Ainda não há dinheiro suficiente para um jogo (${reais(bolao.apostaSimplesCentavos)} o jogo simples).</p></div>`;
   const adm = estado.admin ? `
     <div class="cartao">
       <b>Administração</b>
@@ -465,12 +555,12 @@ async function aposta() {
   const sortear = document.getElementById("sortear");
   if (sortear) sortear.onclick = async () => {
     if (!confirm("Sortear agora? Novas apostas serão encerradas e quem não pagou ficará como Negado.")) return;
-    try { await api("POST", "/api/admin/sortear"); rotear(); } catch (e) { document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+    try { await api("POST", `/api/admin/boloes/${encodeURIComponent(bolao.id)}/sortear`); rotear(); } catch (e) { document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
   };
   const reabrir = document.getElementById("reabrir");
   if (reabrir) reabrir.onclick = async () => {
     if (!confirm("Reabrir as apostas? Novas pessoas poderão se registrar.")) return;
-    try { await api("POST", "/api/admin/reabrir"); rotear(); } catch (e) { document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+    try { await api("POST", `/api/admin/boloes/${encodeURIComponent(bolao.id)}/reabrir`); rotear(); } catch (e) { document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
   };
 }
 
@@ -478,7 +568,7 @@ async function aposta() {
 async function admin() {
   if (estado.admin) {
     await api("POST", "/api/admin/logout");
-    location.hash = "#/apostadores";
+    location.hash = "#/";
     return;
   }
   conteudo.innerHTML = `
@@ -500,7 +590,66 @@ async function admin() {
         usuario: document.getElementById("usuario").value,
         senha: document.getElementById("senha").value,
       });
-      location.hash = "#/apostadores";
+      location.hash = bolao ? urlB("/apostadores") : "#/";
+    } catch (err) {
+      document.getElementById("msg").innerHTML = `<p class="erro">${esc(err.message)}</p>`;
+    }
+  };
+}
+
+// ---------- Novo / editar bolão (admin) ----------
+async function novoBolao() {
+  if (!estado.admin) { location.hash = "#/admin"; return; }
+  formBolao(null);
+}
+
+async function editarBolao() {
+  if (!estado.admin) { location.hash = "#/admin"; return; }
+  const b = await api("GET", `/api/admin/boloes/${encodeURIComponent(bolao.id)}`);
+  formBolao(b);
+}
+
+function formBolao(b) {
+  const v = b || { nome: "", numerosPorPessoa: 2, contribuicaoCentavos: 1200, apostaSimplesCentavos: 600, maxNumeros: 20, pix: { chave: "", nome: "", cidade: "" } };
+  const campo = (id, rotulo, html, ajuda = "") => `<label for="${id}">${rotulo}</label>${html}${ajuda ? `<p class="mini">${ajuda}</p>` : ""}`;
+  conteudo.innerHTML = `
+    <div class="cartao">
+      <form id="form-bolao">
+        ${campo("f-nome", "Nome do bolão", `<input id="f-nome" type="text" maxlength="80" required value="${esc(v.nome)}">`)}
+        <div class="duas-colunas">
+          <div>${campo("f-qtd", "Números por pessoa", `<input id="f-qtd" type="number" min="1" max="6" required value="${v.numerosPorPessoa}">`)}</div>
+          <div>${campo("f-max", "Maior jogo (números)", `<input id="f-max" type="number" min="6" max="20" required value="${v.maxNumeros}">`)}</div>
+          <div>${campo("f-valor", "Valor por pessoa (R$)", `<input id="f-valor" type="number" min="0.01" step="0.01" required value="${(v.contribuicaoCentavos / 100).toFixed(2)}">`)}</div>
+          <div>${campo("f-simples", "Preço do jogo simples (R$)", `<input id="f-simples" type="number" min="0.01" step="0.01" required value="${(v.apostaSimplesCentavos / 100).toFixed(2)}">`)}</div>
+          <div>${campo("f-inicio", "Início", `<input id="f-inicio" type="datetime-local" required value="${paraInputSP(v.inicio)}">`)}</div>
+          <div>${campo("f-fim", "Término (opcional)", `<input id="f-fim" type="datetime-local" value="${paraInputSP(v.fim)}">`)}</div>
+        </div>
+        <p class="mini">Datas no horário de Brasília. No término, as apostas encerram e os jogos são montados automaticamente.</p>
+        <h3>PIX</h3>
+        ${campo("f-chave", "Chave PIX", `<input id="f-chave" type="text" required value="${esc(v.pix.chave)}">`, "CPF só com números, telefone com +55, e-mail ou chave aleatória.")}
+        <div class="duas-colunas">
+          <div>${campo("f-pnome", "Nome do titular", `<input id="f-pnome" type="text" maxlength="25" required value="${esc(v.pix.nome)}">`)}</div>
+          <div>${campo("f-cidade", "Cidade do titular", `<input id="f-cidade" type="text" maxlength="15" required value="${esc(v.pix.cidade)}">`)}</div>
+        </div>
+        ${b ? `<p class="mini">Atenção: mudar “Números por pessoa” faz as apostas já feitas com outra quantidade ficarem inválidas.</p>` : ""}
+        <div class="acoes"><button class="btn">${b ? "Salvar alterações" : "Criar bolão"}</button></div>
+        <div id="msg"></div>
+      </form>
+    </div>`;
+  document.getElementById("form-bolao").onsubmit = async (e) => {
+    e.preventDefault();
+    const val = (id) => document.getElementById(id).value;
+    const corpo = {
+      nome: val("f-nome"), numerosPorPessoa: Number(val("f-qtd")), maxNumeros: Number(val("f-max")),
+      contribuicao: Number(val("f-valor")), apostaSimples: Number(val("f-simples")),
+      inicio: deInputSP(val("f-inicio")), fim: deInputSP(val("f-fim")),
+      pix: { chave: val("f-chave"), nome: val("f-pnome"), cidade: val("f-cidade") },
+    };
+    try {
+      const r = b
+        ? await api("PUT", `/api/admin/boloes/${encodeURIComponent(b.id)}`, corpo)
+        : await api("POST", "/api/admin/boloes", corpo);
+      location.hash = `#/b/${encodeURIComponent(r.id)}`;
     } catch (err) {
       document.getElementById("msg").innerHTML = `<p class="erro">${esc(err.message)}</p>`;
     }

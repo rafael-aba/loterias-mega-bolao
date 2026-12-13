@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -32,6 +33,9 @@ type Config struct {
 
 	Admins []Admin `yaml:"admins"`
 
+	// Pix and Bolao describe the single bolão of older versions. They are
+	// only used once, to create the first bolão when the database has none.
+	// After that, bolões are created and edited by admins on the site.
 	Pix struct {
 		Key  string `yaml:"key"`
 		Name string `yaml:"name"`
@@ -108,22 +112,29 @@ func (c Config) validate() error {
 			errs = append(errs, fmt.Errorf("admin %q sem password ou password_hash", a.Username))
 		}
 	}
-	if c.Pix.Key == "" || c.Pix.Name == "" || c.Pix.City == "" {
-		errs = append(errs, errors.New("pix.key, pix.name e pix.city são obrigatórios"))
-	}
-	if c.Bolao.Contribution <= 0 || c.Bolao.BetPrice <= 0 {
-		errs = append(errs, errors.New("bolao.contribution e bolao.bet_price devem ser positivos"))
-	}
-	if c.Bolao.MaxNumbers < 6 || c.Bolao.MaxNumbers > 20 {
-		errs = append(errs, errors.New("bolao.max_numbers deve estar entre 6 e 20"))
-	}
 	if c.Limits.RegistrationsPerHour < 1 || c.Limits.LoginFailures < 1 || c.Limits.LoginBlockMinutes < 1 {
 		errs = append(errs, errors.New("limits.* devem ser positivos"))
-	}
-	if c.Bolao.NumbersPerPerson < 1 || c.Bolao.NumbersPerPerson > 6 {
-		errs = append(errs, errors.New("bolao.numbers_per_person deve estar entre 1 e 6"))
 	}
 	return errors.Join(errs...)
 }
 
 func toCents(v float64) int64 { return int64(v*100 + 0.5) }
+
+// legacyBolao builds the first bolão from the old pix/bolao sections.
+func (c Config) legacyBolao(now time.Time) (Bolao, bool) {
+	if c.Pix.Key == "" {
+		return Bolao{}, false
+	}
+	b := Bolao{
+		Name:             c.Bolao.Title,
+		NumbersPerPerson: c.Bolao.NumbersPerPerson,
+		Contribution:     toCents(c.Bolao.Contribution),
+		BetPrice:         toCents(c.Bolao.BetPrice),
+		MaxNumbers:       c.Bolao.MaxNumbers,
+		Pix:              Pix{Key: c.Pix.Key, Name: c.Pix.Name, City: c.Pix.City},
+		StartAt:          now,
+		CreatedAt:        now,
+	}
+	b.ID = slugify(b.Name)
+	return b, true
+}

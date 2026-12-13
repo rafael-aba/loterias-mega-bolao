@@ -134,3 +134,15 @@ a.botao-link:hover { background: var(--verde-hover); }
 a.botao-link.pequeno { padding: 6px 12px; font-size: .85rem; }
 a.botao-sec { display: inline-block; text-decoration: none; background: var(--cartao); color: var(--verde-escuro); border: 1px solid var(--verde); border-radius: 8px; padding: 6px 10px; font-size: .85rem; font-weight: 600; }
 code { word-break: break-all; }
+/* Vários bolões */
+.menu { overflow-y: auto; }
+.menu-titulo { padding: 6px 24px 2px; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--cinza); font-weight: 700; }
+a.cartao-link { display: block; text-decoration: none; color: var(--texto); }
+a.cartao-link:hover { outline: 2px solid var(--verde); }
+.linha-titulo { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 1.05rem; }
+.fase-aberto { background: var(--st-completo-bg); color: var(--st-completo); }
+.fase-em_breve { background: var(--st-aguardando-bg); color: var(--st-aguardando); }
+.fase-encerrado { background: var(--linha); color: var(--cinza); }
+.duas-colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+@media (max-width: 520px) { .duas-colunas { grid-template-columns: 1fr; } }
+input[type=number], input[type=datetime-local] { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 8px; font-size: 1rem; background: var(--cartao); color: var(--texto); font-family: inherit; }
