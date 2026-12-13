@@ -21,19 +21,52 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const bolasDe = (nums) => (nums || []).map((n) => `<span class="bola">${String(n).padStart(2, "0")}</span>`).join(" ");
 const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const badge = (s) => `<span class="status st-${s}">${STATUS[s] || s}</span>`;
-const dataHora = (d) => new Date(d).toLocaleString("pt-BR", { timeZone: FUSO, dateStyle: "short", timeStyle: "short" });
-const dataLonga = (d) => new Date(d).toLocaleString("pt-BR", { timeZone: FUSO, day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
-
-// Converte uma data para o valor de um <input type="datetime-local"> no horário de Brasília.
-function paraInputSP(iso) {
-  if (!iso) return "";
-  const partes = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+// Partes de uma data no horário de Brasília: { ano, mes, dia, hora, min } (24 horas).
+function partesSP(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
     timeZone: FUSO, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-  return `${partes.year}-${partes.month}-${partes.day}T${partes.hour}:${partes.minute}`;
+  }).formatToParts(new Date(d)).map((x) => [x.type, x.value]));
+  return { ano: p.year, mes: p.month, dia: p.day, hora: p.hour, min: p.minute };
 }
-// O horário de Brasília é UTC-3 (sem horário de verão desde 2019).
-const deInputSP = (v) => (v ? `${v}:00-03:00` : "");
+const dataISO = (d) => { const p = partesSP(d); return `${p.ano}-${p.mes}-${p.dia}`; };
+const dataHora = (d) => `${dataISO(d)} ${partesSP(d).hora}:${partesSP(d).min}`;
+const dataLonga = (d) => `${dataISO(d)} às ${partesSP(d).hora}:${partesSP(d).min}`;
+
+// Campo de data (AAAA-MM-DD) e hora (24 horas), no horário de Brasília.
+function campoDataHora(id, rotulo, iso, obrigatorio) {
+  const p = iso ? partesSP(iso) : null;
+  const opcoes = (n, atual) => Array.from({ length: n }, (_, i) => String(i).padStart(2, "0"))
+    .map((x) => `<option${x === atual ? " selected" : ""}>${x}</option>`).join("");
+  return `<label for="${id}-d">${rotulo}</label>
+    <div class="data-hora">
+      <input id="${id}-d" type="text" inputmode="numeric" placeholder="AAAA-MM-DD" maxlength="10"
+        pattern="\\d{4}-\\d{2}-\\d{2}" title="Use o formato AAAA-MM-DD" ${obrigatorio ? "required" : ""} value="${p ? `${p.ano}-${p.mes}-${p.dia}` : ""}">
+      <button type="button" class="sec cal" data-cal="${id}" title="Escolher no calendário" aria-label="Escolher no calendário">📅</button>
+      <input type="date" class="cal-oculto" id="${id}-cal" tabindex="-1" aria-hidden="true">
+      <select id="${id}-h" aria-label="Hora">${opcoes(24, p ? p.hora : "00")}</select>
+      <span>:</span>
+      <select id="${id}-m" aria-label="Minuto">${opcoes(60, p ? p.min : "00")}</select>
+    </div>`;
+}
+function ligarCalendarios(raiz) {
+  raiz.querySelectorAll("[data-cal]").forEach((bt) => {
+    const id = bt.dataset.cal, texto = document.getElementById(`${id}-d`), cal = document.getElementById(`${id}-cal`);
+    bt.onclick = () => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(texto.value)) cal.value = texto.value;
+      try { cal.showPicker(); } catch (_) { cal.click(); }
+    };
+    cal.onchange = () => { if (cal.value) texto.value = cal.value; };
+  });
+}
+// Lê o campo e devolve a data em RFC 3339 (horário de Brasília, UTC-3, sem horário de verão desde 2019).
+function lerDataHora(id) {
+  const d = document.getElementById(`${id}-d`).value.trim();
+  if (!d) return "";
+  const m = d.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dt = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (!dt || dt.getUTCMonth() !== +m[2] - 1 || dt.getUTCDate() !== +m[3]) throw new Error(`Data inválida: “${d}”. Use AAAA-MM-DD.`);
+  return `${d}T${document.getElementById(`${id}-h`).value}:${document.getElementById(`${id}-m`).value}:00-03:00`;
+}
 
 async function api(metodo, url, corpo) {
   const r = await fetch(url, {
@@ -631,8 +664,8 @@ function formBolao(b) {
           <div>${campo("f-max", "Maior jogo (números)", `<input id="f-max" type="number" min="6" max="20" required value="${v.maxNumeros}">`)}</div>
           <div>${campo("f-valor", "Valor por pessoa (R$)", `<input id="f-valor" type="number" min="0.01" step="0.01" required value="${(v.contribuicaoCentavos / 100).toFixed(2)}">`)}</div>
           <div>${campo("f-simples", "Preço do jogo simples (R$)", `<input id="f-simples" type="number" min="0.01" step="0.01" required value="${(v.apostaSimplesCentavos / 100).toFixed(2)}">`)}</div>
-          <div>${campo("f-inicio", "Início", `<input id="f-inicio" type="datetime-local" required value="${paraInputSP(v.inicio)}">`)}</div>
-          <div>${campo("f-fim", "Término (opcional)", `<input id="f-fim" type="datetime-local" value="${paraInputSP(v.fim)}">`)}</div>
+          <div>${campoDataHora("f-inicio", "Início", v.inicio, true)}</div>
+          <div>${campoDataHora("f-fim", "Término (opcional)", v.fim, false)}</div>
         </div>
         <p class="mini">Datas no horário de Brasília. No término, as apostas encerram e os jogos são montados automaticamente.</p>
         <h3>PIX</h3>
@@ -646,13 +679,19 @@ function formBolao(b) {
         <div id="msg"></div>
       </form>
     </div>`;
+  ligarCalendarios(conteudo);
   document.getElementById("form-bolao").onsubmit = async (e) => {
     e.preventDefault();
     const val = (id) => document.getElementById(id).value;
+    let inicio, fim;
+    try { inicio = lerDataHora("f-inicio"); fim = lerDataHora("f-fim"); } catch (err) {
+      document.getElementById("msg").innerHTML = `<p class="erro">${esc(err.message)}</p>`;
+      return;
+    }
     const corpo = {
       nome: val("f-nome"), numerosPorPessoa: Number(val("f-qtd")), maxNumeros: Number(val("f-max")),
       contribuicao: Number(val("f-valor")), apostaSimples: Number(val("f-simples")),
-      inicio: deInputSP(val("f-inicio")), fim: deInputSP(val("f-fim")),
+      inicio, fim,
       pix: { chave: val("f-chave"), nome: val("f-pnome"), cidade: val("f-cidade") },
     };
     try {

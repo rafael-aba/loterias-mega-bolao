@@ -146,3 +146,9 @@ a.cartao-link:hover { outline: 2px solid var(--verde); }
 .duas-colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 @media (max-width: 520px) { .duas-colunas { grid-template-columns: 1fr; } }
 input[type=number], input[type=datetime-local] { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 8px; font-size: 1rem; background: var(--cartao); color: var(--texto); font-family: inherit; }
+
+.data-hora { display: flex; align-items: center; gap: 6px; position: relative; }
+.data-hora input[type=text] { flex: 1; min-width: 0; }
+.data-hora select { width: auto; padding: 10px 6px; border: 1px solid var(--borda); border-radius: 8px; font-size: 1rem; background: var(--cartao); color: var(--texto); font-family: inherit; }
+.data-hora button.cal { padding: 8px 10px; margin: 0; }
+.data-hora .cal-oculto { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
