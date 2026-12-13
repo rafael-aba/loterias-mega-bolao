@@ -1,0 +1,51 @@
+# TrueNAS: Apps > Discover Apps > ⋮ > Install via YAML. Cole este arquivo inteiro.
+# Troque tudo que está entre <...> antes de instalar.
+# Atenção: dentro de "content", um $ literal precisa ser escrito como $$.
+services:
+  bolao:
+    image: ghcr.io/rafael-aba/loterias-mega-bolao-backend:main
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    environment:
+      CONFIG_PATH: /config/config.yaml
+      # Deixe "1" se o site for acessado por HTTPS (proxy reverso); use "0" se for só http na rede local.
+      COOKIE_SECURE: "1"
+    configs:
+      - source: bolao_config
+        target: /config/config.yaml
+
+configs:
+  bolao_config:
+    content: |
+      listen: ":8085"
+      session_secret: "<frase-longa-e-aleatória>"
+      client_ip_header: "CF-Connecting-IP"
+
+      limits:
+        registrations_per_hour: 10
+        login_failures: 5
+        login_block_minutes: 15
+
+      mongo:
+        uri: "mongodb://<usuario>:<senha>@<ip-do-truenas>:27017/?authSource=admin"
+        database: "bolao"
+
+      admins:
+        - username: "bats"
+          password: "<senha-do-admin>"
+        # - username: "outro-admin"
+        #   password: "<outra-senha>"
+
+      pix:
+        key: "<CPF, só números>"
+        name: "<NOME DO TITULAR DO CPF>"
+        city: "<CIDADE>"
+
+      bolao:
+        title: "Bolão da Mega da Virada"
+        contribution: 12
+        bet_price: 6
+        max_numbers: 20
+        numbers_per_person: 2
