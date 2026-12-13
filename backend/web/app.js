@@ -109,7 +109,7 @@ fundo.onclick = () => abrirMenu(false);
 menu.addEventListener("click", (e) => { if (e.target.tagName === "A") abrirMenu(false); });
 
 function atualizarMenu(rota) {
-  let html = `<a href="#/" data-rota="inicio">Bolões</a>`;
+  let html = `<a href="#/boloes" data-rota="inicio">Todos os bolões</a>`;
   // Nas páginas gerais (Bolões, Minhas Apostas…) o menu continua mostrando o último bolão visto.
   const mb = bolao || menuBolao;
   if (mb) {
@@ -128,6 +128,21 @@ function atualizarMenu(rota) {
   const links = document.getElementById("menu-links");
   links.innerHTML = html;
   links.querySelectorAll("a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
+  atualizarAbas(rota, mb);
+}
+
+// Barra de abas fixa no rodapé: as quatro páginas que quase todo mundo usa.
+function atualizarAbas(rota, mb) {
+  const u = (sub = "") => (mb ? `#/b/${encodeURIComponent(mb.id)}${sub}` : "#/boloes");
+  const abas = [
+    ["instrucoes", u(), "📖", "Instruções"],
+    ["apostar", u("/apostar"), "🎯", "Apostar"],
+    ["minha-aposta", "#/minha-aposta", "🎟️", "Minhas Apostas"],
+    ["resumo", u("/resumo"), "📊", "Resumo do Bolão"],
+  ];
+  document.getElementById("abas").innerHTML = abas.map(([r, href, icone, nome]) =>
+    `<a href="${href}" class="${r === rota ? "ativa" : ""}"${r === rota ? ' aria-current="page"' : ""}>
+      <span class="icone" aria-hidden="true">${icone}</span><span class="rotulo">${nome}</span></a>`).join("");
 }
 
 // ---------- tema (escuro por padrão) ----------
@@ -176,20 +191,25 @@ async function rotear() {
       rota = paginas[partes[2]] ? partes[2] : "instrucoes";
       pagina = paginas[rota];
     } else {
-      const legado = { instrucoes: "", apostar: "/apostar", registrar: "/apostar", apostadores: "/apostadores", aposta: "/resumo" };
+      // A página inicial é a de Instruções do último bolão visto (ou do primeiro da lista).
+      const legado = { "": "", instrucoes: "", apostar: "/apostar", registrar: "/apostar", apostadores: "/apostadores", aposta: "/resumo" };
       if (partes[0] in legado) {
         const id = await bolaoPadrao();
-        location.replace(id ? `#/b/${encodeURIComponent(id)}${legado[partes[0]]}` : "#/");
+        location.replace(id ? `#/b/${encodeURIComponent(id)}${legado[partes[0]]}` : "#/boloes");
         return;
       }
-      const paginas = { inicio, "minha-aposta": minhaAposta, admin, novo: novoBolao };
-      rota = paginas[partes[0]] ? partes[0] : "inicio";
-      pagina = paginas[rota];
+      const paginas = { boloes: inicio, "minha-aposta": minhaAposta, admin, novo: novoBolao };
+      const chave = paginas[partes[0]] ? partes[0] : "boloes";
+      pagina = paginas[chave];
+      rota = chave === "boloes" ? "inicio" : chave;
       param = partes[1];
       bolao = null;
       const ultimo = localStorage.getItem("bolaoAtual");
       if (ultimo && (!menuBolao || menuBolao.id !== ultimo)) {
         try { menuBolao = await api("GET", `/api/boloes/${encodeURIComponent(ultimo)}`); } catch (_) { menuBolao = null; }
+      }
+      if (!menuBolao) {
+        try { menuBolao = (await api("GET", "/api/boloes"))[0] || null; } catch (_) { /* sem bolão nas abas */ }
       }
     }
     atualizarMenu(rota);
@@ -619,6 +639,7 @@ async function aposta() {
       <b>Números escolhidos</b>
       <p class="mini">Quantas pessoas (com status Completo) escolheram cada número.</p>
       <div class="grade">${grade}</div>
+      <div class="acoes"><a class="btn sec pequeno botao-sec" href="${urlB("/apostadores")}">👥 Ver todos os apostadores</a></div>
     </div>
     <h3>Jogos que serão feitos</h3>
     ${jogos}
@@ -645,7 +666,7 @@ async function aposta() {
 async function admin() {
   if (estado.admin) {
     await api("POST", "/api/admin/logout");
-    location.hash = "#/";
+    location.hash = "#/boloes";
     return;
   }
   conteudo.innerHTML = `
@@ -667,7 +688,7 @@ async function admin() {
         usuario: document.getElementById("usuario").value,
         senha: document.getElementById("senha").value,
       });
-      location.hash = bolao ? urlB("/apostadores") : "#/";
+      location.hash = bolao ? urlB("/apostadores") : "#/boloes";
     } catch (err) {
       document.getElementById("msg").innerHTML = `<p class="erro">${esc(err.message)}</p>`;
     }

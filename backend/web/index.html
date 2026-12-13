@@ -14,13 +14,13 @@
 </head>
 <body>
 <header class="topo">
-  <button id="menu-btn" class="hamburguer" aria-label="Abrir menu" aria-expanded="false">
-    <span></span><span></span><span></span>
-  </button>
   <div class="cabecalho">
     <h1 id="pagina">Bolões</h1>
     <div id="titulo" class="subtitulo">Bolões da família</div>
   </div>
+  <button id="menu-btn" class="mais" aria-label="Mais opções" aria-expanded="false">
+    <span class="hamburguer" aria-hidden="true"><span></span><span></span><span></span></span> Mais
+  </button>
 </header>
 
 <nav id="menu" class="menu" aria-hidden="true">
@@ -31,6 +31,8 @@
 <div id="fundo" class="fundo" hidden></div>
 
 <main id="conteudo"></main>
+
+<nav id="abas" class="abas" aria-label="Páginas principais"></nav>
 
 <script src="/app.js"></script>
 </body>
