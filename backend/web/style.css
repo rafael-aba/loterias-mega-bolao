@@ -69,7 +69,7 @@ main { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
 h2 { margin-top: 0; color: var(--verde-escuro); }
 .cartao { background: var(--cartao); border-radius: 12px; padding: 18px; box-shadow: 0 1px 3px var(--sombra); margin-bottom: 16px; }
 label { display: block; font-weight: 600; margin: 12px 0 6px; }
-input[type=text], input[type=password], select { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 8px; font-size: 1rem; background: var(--cartao); color: var(--texto); }
+input[type=text], input[type=password], input[type=tel], select { width: 100%; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 8px; font-size: 1rem; background: var(--cartao); color: var(--texto); }
 button.btn { background: var(--verde); color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; font-size: 1rem; cursor: pointer; font-weight: 600; }
 button.btn:hover { background: var(--verde-hover); }
 button.btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -171,3 +171,6 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 a.btn.zap { background: #25d366; color: #0b2e17; text-decoration: none; display: inline-flex; align-items: center; border-radius: 8px; padding: 6px 10px; font-size: .85rem; font-weight: 700; white-space: nowrap; }
 a.btn.zap:hover { background: #1ebe5b; }
 .tabela-admin { min-width: 1000px; }
+
+input.campo-grande { font-size: 1.2rem; padding: 14px 14px; letter-spacing: .04em; font-family: inherit; }
+main { scroll-padding-bottom: 120px; }

@@ -20,6 +20,19 @@ const conteudo = document.getElementById("conteudo");
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const bolasDe = (nums) => (nums || []).map((n) => `<span class="bola">${String(n).padStart(2, "0")}</span>`).join(" ");
 const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+// Formata o WhatsApp enquanto a pessoa digita: 11912345678 -> (11) 91234-5678.
+// Quem começa com "+" (número de outro país) digita do jeito que quiser.
+function mascaraTel(v) {
+  if (v.trim().startsWith("+")) return v;
+  let d = v.replace(/\D/g, "");
+  if (d.length > 11 && d.startsWith("55")) d = d.slice(2);
+  d = d.slice(0, 11);
+  if (d.length <= 2) return d.length ? `(${d}` : "";
+  const ddd = d.slice(0, 2), resto = d.slice(2);
+  const corte = resto.length > 8 ? 5 : 4;
+  return resto.length > corte ? `(${ddd}) ${resto.slice(0, corte)}-${resto.slice(corte)}` : `(${ddd}) ${resto}`;
+}
+
 // Mostra um WhatsApp guardado só com dígitos (5511912345678) como +55 (11) 91234-5678.
 function fmtTel(t) {
   const m = String(t || "").match(/^55(\d{2})(\d{4,5})(\d{4})$/);
@@ -349,10 +362,11 @@ function formAposta(b, { nome = "", telefone = "", numeros = [], intro, botao, e
       ${intro}</p>
       <form id="form">
         <label for="nome">Seu nome completo</label>
-        <input id="nome" type="text" maxlength="80" autocomplete="name" placeholder="Nome e sobrenome" required value="${esc(nome)}">
+        <input id="nome" class="campo-grande" type="text" maxlength="80" autocomplete="name" placeholder="Nome e sobrenome" required value="${esc(nome)}">
         <label for="telefone">Seu WhatsApp (com DDD)</label>
-        <input id="telefone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(11) 91234-5678" required value="${esc(fmtTel(telefone))}">
-        <p class="mini">Os organizadores usam para avisar quando sua aposta for aprovada e quando o pagamento for confirmado. Só eles veem esse número.</p>
+        <input id="telefone" class="campo-grande" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(11) 91234-5678" required value="${esc(fmtTel(telefone))}">
+        <p class="mini">Digite só os números, com o DDD. Exemplo: <b>11 91234 5678</b>.
+        Os organizadores usam para avisar quando sua aposta for aprovada e quando o pagamento for confirmado. Só eles veem esse número.</p>
         <label>${qtd === 1 ? "Seu número da sorte" : "Seus números da sorte"} <span class="mini" id="contador"></span></label>
         <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 ${qtd === 1 ? "Número aleatório" : "Números aleatórios"}</button></div>
         <div class="grade" id="grade"></div>
@@ -360,6 +374,8 @@ function formAposta(b, { nome = "", telefone = "", numeros = [], intro, botao, e
         <div id="msg"></div>
       </form>
     </div>`;
+  const campoTel = document.getElementById("telefone");
+  campoTel.oninput = () => { campoTel.value = mascaraTel(campoTel.value); };
   const grade = document.getElementById("grade");
   const atualizar = () => {
     [...grade.children].forEach((el, i) => el.classList.toggle("sel", escolhidos.includes(i + 1)));
@@ -395,15 +411,16 @@ function formAposta(b, { nome = "", telefone = "", numeros = [], intro, botao, e
     e.preventDefault();
     const nomeDigitado = document.getElementById("nome").value.trim();
     const msg = document.getElementById("msg");
-    if (nomeDigitado.split(/\s+/).filter(Boolean).length < 2) { msg.innerHTML = `<p class="erro">Informe seu nome completo (nome e sobrenome).</p>`; return; }
+    const erro = (t) => { msg.innerHTML = `<p class="erro">${t}</p>`; msg.scrollIntoView({ behavior: "smooth", block: "center" }); };
+    if (nomeDigitado.split(/\s+/).filter(Boolean).length < 2) { erro("Informe seu nome completo (nome e sobrenome)."); document.getElementById("nome").focus(); return; }
     const tel = document.getElementById("telefone").value.trim();
     const digitos = tel.replace(/\D/g, "");
-    if (digitos.length < 10) { msg.innerHTML = `<p class="erro">Informe seu WhatsApp com DDD, por exemplo (11) 91234-5678.</p>`; return; }
-    if (escolhidos.length !== qtd) { msg.innerHTML = `<p class="erro">Escolha ${txtQtd}.</p>`; return; }
+    if (digitos.length < 10) { erro("Informe seu WhatsApp com DDD, por exemplo (11) 91234-5678."); campoTel.focus(); return; }
+    if (escolhidos.length !== qtd) { erro(`Escolha ${txtQtd}.`); return; }
     try {
       await enviar(nomeDigitado, [...escolhidos].sort((x, y) => x - y), tel);
     } catch (err) {
-      msg.innerHTML = `<p class="erro">${esc(err.message)}</p>`;
+      erro(esc(err.message));
     }
   };
 }
