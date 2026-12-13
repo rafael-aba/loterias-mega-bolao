@@ -9,6 +9,9 @@ const STATUS = {
 
 let estado = { admin: "" };
 let bolao = null; // bolão que está sendo visto
+let soAguardando = false; // filtro de admins: só quem está "Aguardando Pagamento"
+// Quem o admin acabou de marcar como pago continua na lista filtrada, para dar tempo de avisar no WhatsApp.
+const recemAlterados = new Set();
 let menuBolao = null; // último bolão visto, mostrado no menu das páginas gerais
 const urlB = (sub = "") => `#/b/${encodeURIComponent(bolao.id)}${sub}`;
 const apiB = (sub = "") => `/api/boloes/${encodeURIComponent(bolao.id)}${sub}`;
@@ -196,6 +199,7 @@ function titulo(nome, sub) {
 
 async function rotear() {
   abrirMenu(false);
+  recemAlterados.clear();
   const partes = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
   try { estado = await api("GET", "/api/estado"); } catch (_) { /* segue com o estado anterior */ }
   conteudo.innerHTML = `<p class="mini">Carregando…</p>`;
@@ -585,7 +589,8 @@ async function apostadores() {
   const lista = await api("GET", apiB(`/apostadores${mostrarNegados ? "?negados=1" : ""}`));
   const adm = !!estado.admin;
   // Lista compacta que cabe na tela do celular. Admins veem também telefone, referência e as ações embaixo.
-  const itens = lista.map((p, i) => `
+  const filtrar = adm && soAguardando;
+  const itens = lista.map((p, i) => filtrar && p.status !== "aguardando_pagamento" && !recemAlterados.has(p.id) ? "" : `
     <div class="item-admin">
       <div class="item-topo">
         <span class="pos">${i + 1}</span>
@@ -603,10 +608,14 @@ async function apostadores() {
     ${bolao.fase === "encerrado" ? `<div class="aviso">Apostas encerradas.</div>` : ""}
     <div class="cartao">
       <label class="filtro"><input type="checkbox" id="negados" ${mostrarNegados ? "checked" : ""}> Mostrar apostadores com status “Negado”</label>
-      ${lista.length ? `<div class="lista-admin">${itens}</div>` : `<p>Nenhum apostador ainda.</p>`}
+      ${adm ? `<label class="filtro"><input type="checkbox" id="so-aguardando" ${soAguardando ? "checked" : ""}> Mostrar só quem está “Aguardando Pagamento” (${lista.filter((p) => p.status === "aguardando_pagamento").length})</label>` : ""}
+      ${!lista.length ? `<p>Nenhum apostador ainda.</p>`
+        : itens.trim() ? `<div class="lista-admin">${itens}</div>` : `<p>Ninguém está aguardando pagamento agora.</p>`}
       <div id="msg"></div>
     </div>`;
   document.getElementById("negados").onchange = (e) => { mostrarNegados = e.target.checked; apostadores(); };
+  const fAguardando = document.getElementById("so-aguardando");
+  if (fAguardando) fAguardando.onchange = (e) => { soAguardando = e.target.checked; recemAlterados.clear(); apostadores(); };
   conteudo.querySelectorAll("[data-status]").forEach((b) => b.onclick = () => mudarStatus(b.dataset.id, b.dataset.status));
   conteudo.querySelectorAll("[data-link]").forEach((b) => b.onclick = async () => {
     await copiarTexto(linkDaAposta(b.dataset.link));
@@ -661,6 +670,7 @@ function linkWhatsApp(p) {
 async function mudarStatus(id, status) {
   try {
     await api("PATCH", `/api/admin/apostadores/${encodeURIComponent(id)}`, { status });
+    if (soAguardando) recemAlterados.add(id);
     await apostadores();
   } catch (e) {
     document.getElementById("msg").innerHTML = `<p class="erro">${esc(e.message)}</p>`;
