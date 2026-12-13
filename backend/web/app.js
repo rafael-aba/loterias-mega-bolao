@@ -79,16 +79,16 @@ async function rotear() {
     estado = await api("GET", "/api/estado");
     document.getElementById("titulo").textContent = estado.titulo;
   } catch (_) { /* segue com o estado anterior */ }
-  const r = rota || "registrar";
+  const r = rota === "registrar" ? "apostar" : (rota || "instrucoes");
   atualizarMenu(r);
-  const paginas = { registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
-  const nomes = { registrar: "Registrar", apostadores: "Apostadores", aposta: "Resumo do Bolão", "minha-aposta": "Minha aposta", admin: estado.admin ? "Sair" : "Entrar (admin)" };
-  const nomePagina = nomes[paginas[r] ? r : "registrar"];
+  const paginas = { instrucoes, apostar: registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
+  const nomes = { instrucoes: "Instruções", apostar: "Apostar", apostadores: "Apostadores", aposta: "Resumo do Bolão", "minha-aposta": "Minha aposta", admin: estado.admin ? "Sair" : "Entrar (admin)" };
+  const nomePagina = nomes[paginas[r] ? r : "instrucoes"];
   document.getElementById("pagina").textContent = nomePagina;
   document.title = `${nomePagina} · ${estado.titulo || "Bolão"}`;
   conteudo.innerHTML = `<p class="mini">Carregando…</p>`;
   try {
-    await (paginas[r] || registrar)(param);
+    await (paginas[r] || instrucoes)(param);
   } catch (e) {
     conteudo.innerHTML = `<div class="cartao erro">${esc(e.message)}</div>`;
   }
@@ -96,7 +96,62 @@ async function rotear() {
 window.addEventListener("hashchange", rotear);
 rotear();
 
-// ---------- Registrar ----------
+// ---------- Instruções ----------
+async function instrucoes() {
+  const qtd = estado.numerosPorPessoa || 2;
+  const valor = reais(estado.contribuicaoCentavos || 1200);
+  conteudo.innerHTML = `
+    <div class="cartao instrucoes">
+      <h3>Bem-vindo ao ${esc(estado.titulo || "Bolão da Mega da Virada")}! 🍀</h3>
+      <p>Vamos juntar a família para apostar na Mega da Virada. Cada participante contribui com <b>${valor}</b>
+      e sugere <b>${qtd} números diferentes</b> de 1 a 60. Com o dinheiro arrecadado, fazemos os maiores jogos possíveis
+      usando os números sugeridos por todos.</p>
+      ${estado.encerrado
+        ? `<div class="aviso">As apostas estão encerradas. Veja os jogos em <a href="#/aposta">Resumo do Bolão</a>.</div>`
+        : `<div class="acoes"><a class="btn botao-link" href="#/apostar">Quero apostar</a></div>`}
+    </div>
+
+    <div class="cartao instrucoes">
+      <h3>Regras</h3>
+      <ul>
+        <li><b>Apenas uma aposta por pessoa.</b></li>
+        <li><b>Somente maiores de 18 anos</b> podem participar.</li>
+        <li>Cada aposta custa <b>${valor}</b> e tem <b>${qtd} números diferentes</b>, de 1 a 60.</li>
+        <li><b>Pague somente usando o QR Code (ou o PIX copia e cola) mostrado para a sua aposta.</b>
+        Cada código é único e é assim que identificamos o seu pagamento.</li>
+        <li>Quando as apostas forem encerradas, quem ainda não tiver o pagamento confirmado fica de fora.</li>
+      </ul>
+    </div>
+
+    <div class="cartao instrucoes">
+      <h3>Como funciona</h3>
+      <ol class="passos">
+        <li><b>Faça sua aposta.</b> Em <a href="#/apostar">Apostar</a>, informe seu nome e escolha seus ${qtd} números.
+        Sua aposta fica com o status ${badge("pendente")}.</li>
+        <li><b>Aguarde a aprovação.</b> Um organizador confere a aposta. Quando aprovada, o status muda para
+        ${badge("aguardando_pagamento")}. Se não for aprovada, fica como ${badge("negado")}.</li>
+        <li><b>Pague com o PIX.</b> Depois de aprovada, a página <b>Minha aposta</b> mostra o QR Code e o código
+        copia e cola para pagar ${valor}. Guarde o link dessa página para voltar depois.</li>
+        <li><b>Confirmação.</b> Quando o organizador confirmar o pagamento, sua aposta fica ${badge("completo")}
+        e os seus números entram no conjunto de números do bolão.</li>
+      </ol>
+    </div>
+
+    <div class="cartao instrucoes">
+      <h3>Como os jogos são montados</h3>
+      <ul>
+        <li>O total arrecadado é usado para fazer os <b>maiores jogos possíveis</b>, pelo preço oficial da Mega-Sena
+        (${reais(estado.apostaSimplesCentavos || 600)} o jogo simples de 6 números; jogos com mais números custam mais).</li>
+        <li>Os números de cada jogo vêm dos números sugeridos pelos participantes com status Completo.
+        Os mais sugeridos entram primeiro.</li>
+        <li>Cada sugestão vale uma vaga: um número sugerido por 3 pessoas pode aparecer em até 3 jogos.</li>
+        <li>Se ainda faltarem números para completar um jogo, aparece um <span class="bola q" style="width:28px;height:28px">?</span>.</li>
+        <li>Acompanhe tudo em <a href="#/apostadores">Apostadores</a> e <a href="#/aposta">Resumo do Bolão</a>.</li>
+      </ul>
+    </div>`;
+}
+
+// ---------- Apostar ----------
 async function registrar() {
   if (estado.encerrado) {
     conteudo.innerHTML = `<div class="aviso">As apostas estão encerradas. Confira o resultado em <a href="#/aposta">Resumo do Bolão</a>.</div>`;
@@ -115,7 +170,7 @@ async function registrar() {
         <label>${qtd === 1 ? "Seu número da sorte" : "Seus números da sorte"} <span class="mini" id="contador"></span></label>
         <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 ${qtd === 1 ? "Número aleatório" : "Números aleatórios"}</button></div>
         <div class="grade" id="grade"></div>
-        <div class="acoes"><button class="btn" id="enviar" disabled>Registrar aposta</button></div>
+        <div class="acoes"><button class="btn" id="enviar" disabled>Confirmar aposta</button></div>
         <div id="msg"></div>
       </form>
     </div>`;
@@ -199,7 +254,7 @@ async function minhaAposta(token) {
     <div class="cartao">
       <p><b>${esc(p.nome)}</b> · ${(p.numeros || []).length === 1 ? "número" : "números"} ${bolasDe(p.numeros)}</p>
       <p>Status: ${badge(p.status)}</p>
-      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${estado.numerosPorPessoa || 2} números diferentes. <a href="#/registrar">Registre-se de novo</a>.</div>` : ""}
+      ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${estado.numerosPorPessoa || 2} números diferentes. <a href="#/apostar">Aposte de novo</a>.</div>` : ""}
       ${corpo}
     </div>
     <div class="cartao mini">Guarde este link para voltar depois: <br><a href="${esc(link)}">${esc(link)}</a></div>`;
