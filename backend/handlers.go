@@ -102,8 +102,12 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.Nome = strings.Join(strings.Fields(in.Nome), " ")
-	if n := utf8.RuneCountInString(in.Nome); n < 2 || n > 60 {
-		writeErr(w, http.StatusBadRequest, "informe um nome entre 2 e 60 letras")
+	if n := utf8.RuneCountInString(in.Nome); n < 2 || n > 80 {
+		writeErr(w, http.StatusBadRequest, "informe um nome entre 2 e 80 letras")
+		return
+	}
+	if len(strings.Fields(in.Nome)) < 2 {
+		writeErr(w, http.StatusBadRequest, "informe seu nome completo (nome e sobrenome)")
 		return
 	}
 	want := s.cfg.Bolao.NumbersPerPerson
@@ -154,6 +158,8 @@ type playerView struct {
 	Player
 	TxID    string `json:"referencia,omitempty"`
 	Invalid bool   `json:"invalido,omitempty"`
+	// AdminToken is shown only to admins, so they can resend a player's link.
+	AdminToken string `json:"token,omitempty"`
 }
 
 func (s *server) validPicks(p Player) bool {
@@ -183,6 +189,7 @@ func (s *server) listPlayers(w http.ResponseWriter, r *http.Request) {
 		v := s.view(p, "")
 		if admin {
 			v.TxID = p.TxID
+			v.AdminToken = p.Token
 		}
 		out = append(out, v)
 	}

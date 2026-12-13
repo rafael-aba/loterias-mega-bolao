@@ -115,19 +115,22 @@ button.sec:hover { background: var(--ativo); }
 /* Colunas de largura fixa na lista de apostadores */
 .tabela table { table-layout: fixed; }
 .tabela-admin { min-width: 820px; }
-main:has(.tabela-admin) { max-width: 1080px; }
+main:has(.tabela-admin) { max-width: 1140px; }
 col.c-numeros { width: 104px; }
 col.c-status { width: 180px; }
-col.c-acoes { width: 420px; }
+col.c-acoes { width: 480px; }
 td { vertical-align: middle; }
 .acoes-admin { display: flex; align-items: center; gap: 8px; }
 .acoes-admin .rapidos { width: 140px; flex: none; display: flex; gap: 6px; }
 .acoes-admin select.sel-status { width: 170px; flex: none; }
 col.c-pos { width: 40px; }
 td.pos { color: var(--cinza); font-weight: 600; font-variant-numeric: tabular-nums; }
-.tabela-admin { min-width: 860px; }
+.tabela-admin { min-width: 920px; }
 .instrucoes h3 { margin-top: 0; color: var(--verde-escuro); }
 .instrucoes li { margin: 8px 0; line-height: 1.45; }
 .instrucoes ul, .instrucoes ol { padding-left: 22px; }
 a.botao-link { display: inline-block; background: var(--verde); color: #fff; text-decoration: none; border-radius: 8px; padding: 12px 22px; font-weight: 700; }
 a.botao-link:hover { background: var(--verde-hover); }
+a.botao-link.pequeno { padding: 6px 12px; font-size: .85rem; }
+a.botao-sec { display: inline-block; text-decoration: none; background: var(--cartao); color: var(--verde-escuro); border: 1px solid var(--verde); border-radius: 8px; padding: 6px 10px; font-size: .85rem; font-weight: 600; }
+code { word-break: break-all; }

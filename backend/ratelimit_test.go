@@ -26,14 +26,14 @@ func TestRegistrationLimit(t *testing.T) {
 	ts, _ := testServer(t)
 	c := ts.Client()
 	for i := 0; i < 10; i++ {
-		if code := callIP(t, c, "POST", ts.URL+"/api/apostadores", "1.2.3.4", map[string]any{"nome": "Pessoa", "numeros": []int{1, 2}}); code != 201 {
+		if code := callIP(t, c, "POST", ts.URL+"/api/apostadores", "1.2.3.4", map[string]any{"nome": "Pessoa Teste", "numeros": []int{1, 2}}); code != 201 {
 			t.Fatalf("register %d = %d", i, code)
 		}
 	}
-	if code := callIP(t, c, "POST", ts.URL+"/api/apostadores", "1.2.3.4", map[string]any{"nome": "Pessoa", "numeros": []int{1, 2}}); code != 429 {
+	if code := callIP(t, c, "POST", ts.URL+"/api/apostadores", "1.2.3.4", map[string]any{"nome": "Pessoa Teste", "numeros": []int{1, 2}}); code != 429 {
 		t.Errorf("11th register = %d, want 429", code)
 	}
-	if code := callIP(t, c, "POST", ts.URL+"/api/apostadores", "5.6.7.8", map[string]any{"nome": "Outra", "numeros": []int{1, 2}}); code != 201 {
+	if code := callIP(t, c, "POST", ts.URL+"/api/apostadores", "5.6.7.8", map[string]any{"nome": "Outra Pessoa", "numeros": []int{1, 2}}); code != 201 {
 		t.Errorf("other IP = %d", code)
 	}
 }

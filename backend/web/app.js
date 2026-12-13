@@ -37,6 +37,9 @@ const minhas = {
     l.push({ token, nome });
     localStorage.setItem("minhasApostas", JSON.stringify(l));
   },
+  remover(token) {
+    localStorage.setItem("minhasApostas", JSON.stringify(this.todas().filter((x) => x.token !== token)));
+  },
 };
 
 // ---------- menu ----------
@@ -55,7 +58,6 @@ menu.addEventListener("click", (e) => { if (e.target.tagName === "A") abrirMenu(
 
 function atualizarMenu(rota) {
   document.querySelectorAll(".menu a").forEach((a) => a.classList.toggle("ativo", a.dataset.rota === rota));
-  document.getElementById("link-minha").hidden = minhas.todas().length === 0;
   document.getElementById("link-admin").textContent = estado.admin ? `Admin: ${estado.admin} (sair)` : "Entrar (admin)";
 }
 
@@ -82,7 +84,7 @@ async function rotear() {
   const r = rota === "registrar" ? "apostar" : (rota || "instrucoes");
   atualizarMenu(r);
   const paginas = { instrucoes, apostar: registrar, apostadores, aposta, "minha-aposta": minhaAposta, admin };
-  const nomes = { instrucoes: "Instruções", apostar: "Apostar", apostadores: "Apostadores", aposta: "Resumo do Bolão", "minha-aposta": "Minha aposta", admin: estado.admin ? "Sair" : "Entrar (admin)" };
+  const nomes = { instrucoes: "Instruções", apostar: "Apostar", apostadores: "Apostadores", aposta: "Resumo do Bolão", "minha-aposta": "Minhas Apostas", admin: estado.admin ? "Sair" : "Entrar (admin)" };
   const nomePagina = nomes[paginas[r] ? r : "instrucoes"];
   document.getElementById("pagina").textContent = nomePagina;
   document.title = `${nomePagina} · ${estado.titulo || "Bolão"}`;
@@ -130,11 +132,23 @@ async function instrucoes() {
         Sua aposta fica com o status ${badge("pendente")}.</li>
         <li><b>Aguarde a aprovação.</b> Um organizador confere a aposta. Quando aprovada, o status muda para
         ${badge("aguardando_pagamento")}. Se não for aprovada, fica como ${badge("negado")}.</li>
-        <li><b>Pague com o PIX.</b> Depois de aprovada, a página <b>Minha aposta</b> mostra o QR Code e o código
+        <li><b>Pague com o PIX.</b> Depois de aprovada, a página <a href="#/minha-aposta">Minhas Apostas</a> mostra o QR Code e o código
         copia e cola para pagar ${valor}. Guarde o link dessa página para voltar depois.</li>
         <li><b>Confirmação.</b> Quando o organizador confirmar o pagamento, sua aposta fica ${badge("completo")}
         e os seus números entram no conjunto de números do bolão.</li>
       </ol>
+    </div>
+
+    <div class="cartao instrucoes">
+      <h3>Suas apostas ficam no seu aparelho</h3>
+      <ul>
+        <li>Cada aposta fica salva no <b>aparelho (celular ou computador) e navegador</b> onde ela foi feita.</li>
+        <li>Se você <b>limpar o cache</b> ou os dados do navegador, ou abrir o site em outro aparelho, suas apostas podem não aparecer.
+        Elas continuam valendo!</li>
+        <li>Se isso acontecer, vá em <a href="#/minha-aposta">Minhas Apostas</a> e use <b>Adicionar uma aposta a este aparelho</b>
+        com o link ou o código da aposta. Por isso, <b>guarde o link</b> que aparece na sua aposta.</li>
+        <li>Não sabe o link? Fale com um dos organizadores.</li>
+      </ul>
     </div>
 
     <div class="cartao instrucoes">
@@ -165,8 +179,8 @@ async function registrar() {
       <p>Cada participante escolhe <b>${txtQtd}</b> e contribui com <b>${reais(estado.contribuicaoCentavos)}</b>.
       Depois que um admin aprovar, você verá o QR Code do PIX para pagar.</p>
       <form id="form">
-        <label for="nome">Seu nome</label>
-        <input id="nome" type="text" maxlength="60" autocomplete="name" required>
+        <label for="nome">Seu nome completo</label>
+        <input id="nome" type="text" maxlength="80" autocomplete="name" placeholder="Nome e sobrenome" required>
         <label>${qtd === 1 ? "Seu número da sorte" : "Seus números da sorte"} <span class="mini" id="contador"></span></label>
         <div class="acoes" style="margin:0 0 10px"><button type="button" class="btn sec pequeno" id="aleatorio">🎲 ${qtd === 1 ? "Número aleatório" : "Números aleatórios"}</button></div>
         <div class="grade" id="grade"></div>
@@ -209,6 +223,7 @@ async function registrar() {
     e.preventDefault();
     const nome = document.getElementById("nome").value.trim();
     const msg = document.getElementById("msg");
+    if (nome.split(/\s+/).filter(Boolean).length < 2) { msg.innerHTML = `<p class="erro">Informe seu nome completo (nome e sobrenome).</p>`; return; }
     if (escolhidos.length !== qtd) { msg.innerHTML = `<p class="erro">Escolha ${txtQtd}.</p>`; return; }
     try {
       const r = await api("POST", "/api/apostadores", { nome, numeros: [...escolhidos].sort((a, b) => a - b) });
@@ -220,21 +235,16 @@ async function registrar() {
   };
 }
 
-// ---------- Minha aposta ----------
+// ---------- Minhas Apostas ----------
+const linkDaAposta = (token) => `${location.origin}/#/minha-aposta/${token}`;
+
 async function minhaAposta(token) {
-  const lista = minhas.todas();
-  if (!token) {
-    if (lista.length === 1) { location.hash = `#/minha-aposta/${lista[0].token}`; return; }
-    conteudo.innerHTML = `<div class="cartao">${
-      lista.length ? lista.map((x) => `<p><a href="#/minha-aposta/${esc(x.token)}">${esc(x.nome)}</a></p>`).join("")
-                   : "<p>Nenhuma aposta registrada neste aparelho.</p>"}</div>`;
-    return;
-  }
+  if (!token) return listaMinhas();
   const d = await api("GET", `/api/minha-aposta/${encodeURIComponent(token)}`);
   const p = d.apostador;
   minhas.add(token, p.nome);
   atualizarMenu("minha-aposta");
-  const link = `${location.origin}/#/minha-aposta/${token}`;
+  const link = linkDaAposta(token);
   let corpo = "";
   if (p.status === "pendente") corpo = `<p>Seu registro está aguardando aprovação de um admin. Volte a esta página mais tarde.</p>`;
   if (p.status === "negado") corpo = `<p>Seu registro não foi aprovado. Fale com um dos organizadores.</p>`;
@@ -257,12 +267,81 @@ async function minhaAposta(token) {
       ${p.invalido ? `<div class="aviso">Este registro não vale: cada pessoa precisa escolher ${estado.numerosPorPessoa || 2} números diferentes. <a href="#/apostar">Aposte de novo</a>.</div>` : ""}
       ${corpo}
     </div>
-    <div class="cartao mini">Guarde este link para voltar depois: <br><a href="${esc(link)}">${esc(link)}</a></div>`;
+    <div class="cartao">
+      <b>Link da sua aposta</b>
+      <p class="mini">Sua aposta fica salva neste aparelho. Guarde este link (ou o código) para abri-la em outro aparelho
+      ou se ela sumir depois de limpar o cache do navegador.</p>
+      <p class="mini"><a href="${esc(link)}">${esc(link)}</a><br>Código: <code>${esc(token)}</code></p>
+      <div class="acoes"><button class="btn sec pequeno" id="copiar-link">Copiar link</button>
+      <a class="btn sec pequeno botao-sec" href="#/minha-aposta">Ver todas as minhas apostas</a></div>
+    </div>`;
+  const copiarLink = document.getElementById("copiar-link");
+  copiarLink.onclick = async () => { await copiarTexto(link); copiarLink.textContent = "Link copiado!"; };
   const copiar = document.getElementById("copiar");
   if (copiar) copiar.onclick = async () => {
     const t = document.getElementById("copia");
-    try { await navigator.clipboard.writeText(t.value); } catch (_) { t.select(); document.execCommand("copy"); }
+    await copiarTexto(t.value);
     copiar.textContent = "Copiado!";
+  };
+}
+
+async function copiarTexto(texto) {
+  try { await navigator.clipboard.writeText(texto); return; } catch (_) { /* usa o método antigo */ }
+  const t = document.createElement("textarea");
+  t.value = texto; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+}
+
+async function listaMinhas() {
+  const lista = minhas.todas();
+  const itens = await Promise.all(lista.map(async (x) => {
+    try {
+      const d = await api("GET", `/api/minha-aposta/${encodeURIComponent(x.token)}`);
+      return { ...x, p: d.apostador };
+    } catch (e) {
+      return { ...x, erro: e.message };
+    }
+  }));
+  const cartoes = itens.map((x) => `
+    <div class="cartao">
+      ${x.p
+        ? `<p><b>${esc(x.p.nome)}</b> ${badge(x.p.status)}</p><div class="bolas">${bolasDe(x.p.numeros)}</div>`
+        : `<p><b>${esc(x.nome)}</b></p><p class="erro">Não foi possível carregar: ${esc(x.erro)}</p>`}
+      <div class="acoes">
+        ${x.p ? `<a class="btn pequeno botao-link" href="#/minha-aposta/${esc(x.token)}">Abrir</a>` : ""}
+        <button class="btn sec pequeno" data-remover="${esc(x.token)}" data-nome="${esc(x.p ? x.p.nome : x.nome)}">Remover deste aparelho</button>
+      </div>
+    </div>`).join("");
+  conteudo.innerHTML = `
+    <div class="aviso">As apostas ficam salvas <b>neste aparelho</b>. Se você limpar o cache do navegador ou usar outro aparelho,
+    adicione-as de novo abaixo usando o link ou o código de cada aposta.</div>
+    ${cartoes || `<div class="cartao"><p>Nenhuma aposta salva neste aparelho.</p></div>`}
+    <div class="cartao">
+      <b>Adicionar uma aposta a este aparelho</b>
+      <p class="mini">Cole o link da aposta (ou o código de 32 caracteres que aparece nela).</p>
+      <form id="form-add">
+        <input id="link-add" type="text" placeholder="https://.../#/minha-aposta/... ou código" autocomplete="off">
+        <div class="acoes"><button class="btn">Adicionar</button></div>
+        <div id="msg"></div>
+      </form>
+    </div>`;
+  conteudo.querySelectorAll("[data-remover]").forEach((b) => b.onclick = () => {
+    if (!confirm(`Remover a aposta de ${b.dataset.nome} deste aparelho? A aposta continua valendo; só deixa de aparecer aqui.`)) return;
+    minhas.remover(b.dataset.remover);
+    listaMinhas();
+  });
+  document.getElementById("form-add").onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("msg");
+    const m = document.getElementById("link-add").value.match(/[0-9a-f]{32}/i);
+    if (!m) { msg.innerHTML = `<p class="erro">Não encontrei um código de aposta. Cole o link completo ou o código.</p>`; return; }
+    const token = m[0].toLowerCase();
+    try {
+      const d = await api("GET", `/api/minha-aposta/${token}`);
+      minhas.add(token, d.apostador.nome);
+      listaMinhas();
+    } catch (err) {
+      msg.innerHTML = `<p class="erro">Aposta não encontrada. Confira o link ou o código.</p>`;
+    }
   };
 }
 
@@ -292,6 +371,11 @@ async function apostadores() {
     </div>`;
   document.getElementById("negados").onchange = (e) => { mostrarNegados = e.target.checked; apostadores(); };
   conteudo.querySelectorAll("[data-status]").forEach((b) => b.onclick = () => mudarStatus(b.dataset.id, b.dataset.status));
+  conteudo.querySelectorAll("[data-link]").forEach((b) => b.onclick = async () => {
+    await copiarTexto(linkDaAposta(b.dataset.link));
+    b.textContent = "Copiado!";
+    setTimeout(() => { b.textContent = "Link"; }, 1500);
+  });
   conteudo.querySelectorAll("[data-excluir]").forEach((b) => b.onclick = () => excluir(b.dataset.excluir, b.dataset.nome));
   conteudo.querySelectorAll("select[data-id]").forEach((s) => s.onchange = () => mudarStatus(s.dataset.id, s.value));
 }
@@ -304,6 +388,7 @@ function acoesAdmin(p) {
   const opcoes = Object.entries(STATUS).map(([v, t]) => `<option value="${v}" ${v === p.status ? "selected" : ""}>${t}</option>`).join("");
   return `<div class="acoes-admin"><div class="rapidos">${rapidos}</div>` +
     `<select data-id="${esc(p.id)}" aria-label="Alterar status" class="sel-status">${opcoes}</select>` +
+    `<button class="btn pequeno sec" data-link="${esc(p.token || "")}" title="Copiar o link da aposta para enviar à pessoa">Link</button>` +
     `<button class="btn pequeno sec" data-excluir="${esc(p.id)}" data-nome="${esc(p.nome)}" title="Excluir">Excluir</button></div>`;
 }
 
