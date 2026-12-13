@@ -174,3 +174,18 @@ a.btn.zap:hover { background: #1ebe5b; }
 
 input.campo-grande { font-size: 1.2rem; padding: 14px 14px; letter-spacing: .04em; font-family: inherit; }
 main { scroll-padding-bottom: 120px; }
+
+/* Minhas Apostas: cada aposta é um cartão grande e clicável */
+a.cartao-aposta { padding: 18px 18px 16px; border-left: 6px solid var(--borda); }
+a.cartao-aposta .nome-aposta { font-size: 1.2rem; font-weight: 700; }
+a.cartao-aposta .seta { font-size: 2rem; line-height: 1; color: var(--verde); font-weight: 700; }
+a.cartao-aposta .bolas { margin: 12px 0; }
+a.cartao-aposta .bola { width: 44px; height: 44px; font-size: 1.1rem; }
+a.cartao-aposta .rodape-aposta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+a.cartao-aposta .dica { font-weight: 600; }
+a.cartao-aposta:active { transform: scale(.99); }
+a.st-borda-pendente { border-left-color: var(--st-pendente); }
+a.st-borda-aguardando_pagamento { border-left-color: var(--st-aguardando); }
+a.st-borda-completo { border-left-color: var(--st-completo); }
+a.st-borda-negado { border-left-color: var(--st-negado); }
+button.perigo-sec { color: var(--st-negado); border-color: var(--st-negado); }

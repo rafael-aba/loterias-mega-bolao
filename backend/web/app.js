@@ -490,7 +490,18 @@ async function minhaAposta(token, sub) {
       <p class="mini"><a href="${esc(link)}">${esc(link)}</a><br>Código: <code>${esc(token)}</code></p>
       <div class="acoes"><button class="btn sec pequeno" id="copiar-link">Copiar link</button>
       <a class="btn sec pequeno botao-sec" href="#/minha-aposta">Ver todas as minhas apostas</a></div>
+    </div>
+    <div class="cartao">
+      <b>Remover deste aparelho</b>
+      <p class="mini">A aposta continua valendo; só deixa de aparecer em Minhas Apostas neste aparelho.
+      Para vê-la de novo, use o link ou o código acima.</p>
+      <div class="acoes"><button class="btn sec pequeno perigo-sec" id="remover-aposta">Remover deste aparelho</button></div>
     </div>`;
+  document.getElementById("remover-aposta").onclick = () => {
+    if (!confirm(`Remover a aposta de ${p.nome} deste aparelho? A aposta continua valendo; só deixa de aparecer aqui.`)) return;
+    minhas.remover(token);
+    location.hash = "#/minha-aposta";
+  };
   const copiarLink = document.getElementById("copiar-link");
   copiarLink.onclick = async () => { await copiarTexto(link); copiarLink.textContent = "Link copiado!"; };
   const copiar = document.getElementById("copiar");
@@ -517,16 +528,23 @@ async function listaMinhas() {
       return { ...x, erro: e.message };
     }
   }));
-  const cartoes = itens.map((x) => `
-    <div class="cartao">
-      ${x.p
-        ? `<p><b>${esc(x.p.nome)}</b> ${badge(x.p.status)}</p><p class="mini">${esc(x.b.nome)}</p><div class="bolas">${bolasDe(x.p.numeros)}</div>`
-        : `<p><b>${esc(x.nome)}</b></p><p class="erro">Não foi possível carregar: ${esc(x.erro)}</p>`}
-      <div class="acoes">
-        ${x.p ? `<a class="btn pequeno botao-link" href="#/minha-aposta/${esc(x.token)}">Abrir</a>` : ""}
-        <button class="btn sec pequeno" data-remover="${esc(x.token)}" data-nome="${esc(x.p ? x.p.nome : x.nome)}">Remover deste aparelho</button>
-      </div>
-    </div>`).join("");
+  const dica = {
+    pendente: "Aguardando aprovação",
+    aguardando_pagamento: "👉 Toque aqui para pagar com PIX",
+    completo: "Pagamento confirmado ✅",
+    negado: "Aposta não aprovada",
+  };
+  const cartoes = itens.map((x) => x.p
+    ? `<a class="cartao cartao-link cartao-aposta st-borda-${esc(x.p.status)}" href="#/minha-aposta/${esc(x.token)}">
+        <div class="linha-titulo"><span class="nome-aposta">${esc(x.p.nome)}</span><span class="seta" aria-hidden="true">›</span></div>
+        <div class="mini">${esc(x.b.nome)}</div>
+        <div class="bolas">${bolasDe(x.p.numeros)}</div>
+        <div class="rodape-aposta">${badge(x.p.status)}<span class="dica">${dica[x.p.status] || ""}</span></div>
+      </a>`
+    : `<div class="cartao">
+        <p><b>${esc(x.nome)}</b></p><p class="erro">Não foi possível carregar: ${esc(x.erro)}</p>
+        <div class="acoes"><button class="btn sec pequeno" data-remover="${esc(x.token)}" data-nome="${esc(x.nome)}">Remover deste aparelho</button></div>
+      </div>`).join("");
   conteudo.innerHTML = `
     <div class="aviso">As apostas ficam salvas <b>neste aparelho</b>. Se você limpar o cache do navegador ou usar outro aparelho,
     adicione-as de novo abaixo usando o link ou o código de cada aposta.</div>
